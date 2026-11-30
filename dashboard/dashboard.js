@@ -622,10 +622,26 @@
   // Cambio de tema: los colores del lienzo se vuelven a leer de las variables CSS.
   function alTema() { cancelAnimationFrame(rafTema); rafTema = requestAnimationFrame(dibujarGraficos); }
 
+/* Compatibilidad: si el teléfono todavía tiene el cascarón anterior a 2.0 (en caché), ctx no trae cargar/enviar/refrescar:
+   se usan llamadas directas al servidor hasta que se actualice solo. */
+let COMPAT_ULT = null;
+function compat(ctx) {
+  if (!ctx || ctx.cargar) return ctx;
+  ctx.cargar = (a, f) => ctx.api(a).then(d => { COMPAT_ULT = [a, f]; f(d, {}); return d; });
+  ctx.refrescar = () => { const u = COMPAT_ULT; if (u) ctx.api(u[0]).then(d => u[1](d, { fondo: true })).catch(() => {}); };
+  ctx.enviar = (a, args, o) => {
+    o = o || {}; let x = null; try { x = typeof args === 'function' ? args() : args; } catch (e) { x = null; }
+    if (!x) return Promise.resolve(null);
+    return ctx.api(a, Object.assign({}, x, { _ligero: true })).then(
+      r => { try { o.alListo && o.alListo(r); } catch (e) { console.error(e); } ctx.refrescar(); return r; },
+      e => { ctx.aviso(e.message || 'No se pudo guardar el cambio.', 'error'); try { o.alFallar && o.alFallar(e); } catch (x2) {} ctx.refrescar(); return { error: e }; });
+  };
+  return ctx;
+}
   MV.registrar('dashboard', {
     relleno: true,
     async montar(el, ctx) {
-      raiz = el; C = ctx;
+      raiz = el; C = compat(ctx);
       el.addEventListener('click', alClic);
       el.addEventListener('change', alCambiar);
       el.addEventListener('input', alEscribir);
@@ -653,7 +669,7 @@
       }
     },
     mostrar(ctx) {
-      C = ctx || C;
+      C = compat(ctx) || C;
       Object.keys(charts).forEach(k => { try { charts[k].resize(); } catch (e) {} });
     },
     ocultar() { cerrarPanel(); },

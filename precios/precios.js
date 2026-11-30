@@ -1283,10 +1283,26 @@ const SECCIONES=[
   ["catalogo","Catálogo",ICS("<path d=\"M9 6h11M9 12h11M9 18h11\"/><circle cx=\"4.5\" cy=\"6\" r=\"1\"/><circle cx=\"4.5\" cy=\"12\" r=\"1\"/><circle cx=\"4.5\" cy=\"18\" r=\"1\"/>")]
 ];
 
+/* Compatibilidad: si el teléfono todavía tiene el cascarón anterior a 2.0 (en caché), ctx no trae cargar/enviar/refrescar:
+   se usan llamadas directas al servidor hasta que se actualice solo. */
+let COMPAT_ULT = null;
+function compat(ctx) {
+  if (!ctx || ctx.cargar) return ctx;
+  ctx.cargar = (a, f) => ctx.api(a).then(d => { COMPAT_ULT = [a, f]; f(d, {}); return d; });
+  ctx.refrescar = () => { const u = COMPAT_ULT; if (u) ctx.api(u[0]).then(d => u[1](d, { fondo: true })).catch(() => {}); };
+  ctx.enviar = (a, args, o) => {
+    o = o || {}; let x = null; try { x = typeof args === 'function' ? args() : args; } catch (e) { x = null; }
+    if (!x) return Promise.resolve(null);
+    return ctx.api(a, Object.assign({}, x, { _ligero: true })).then(
+      r => { try { o.alListo && o.alListo(r); } catch (e) { console.error(e); } ctx.refrescar(); return r; },
+      e => { ctx.aviso(e.message || 'No se pudo guardar el cambio.', 'error'); try { o.alFallar && o.alFallar(e); } catch (x2) {} ctx.refrescar(); return { error: e }; });
+  };
+  return ctx;
+}
 MV.registrar("precios", {
   relleno:false,
   async montar(el, ctx){
-    CTX=ctx; MODEL=el; cargarFuenteNumeros();
+    CTX=compat(ctx); MODEL=el; cargarFuenteNumeros();
     el.innerHTML=`<div class="precios-raiz">
       <nav class="precios-tabs" id="precios-nav" aria-label="Secciones del estudio de precios" hidden>${SECCIONES.map(([k,l,ic])=>`<button type="button" data-view="${k}">${ic}<span>${l}</span></button>`).join("")}</nav>
       <div class="precios-main" id="precios-app"><div class="mv-pronto"><span class="mv-giro" style="width:28px;height:28px;color:var(--accent)"></span><p>Cargando el estudio de precios…</p></div></div>
@@ -1307,7 +1323,7 @@ MV.registrar("precios", {
     });
   },
   mostrar(ctx){
-    CTX=ctx; visible=true;
+    CTX=compat(ctx); visible=true;
     if(ctx.params&&Object.keys(ctx.params).length){ aplicarParams(ctx.params); rerender(); }
     arrancarRefresco();                    // el cascarón actualiza en segundo plano al volver
   },

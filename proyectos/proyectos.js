@@ -978,10 +978,26 @@ function atenderParams(params) {
 
 /* ---------- registro en el cascarón ---------- */
 document.addEventListener('visibilitychange', () => { if (!document.hidden && vivo() && V.visible && (!FP.el || FP.el.hidden)) refrescar(); });
+/* Compatibilidad: si el teléfono todavía tiene el cascarón anterior a 2.0 (en caché), ctx no trae cargar/enviar/refrescar:
+   se usan llamadas directas al servidor hasta que se actualice solo. */
+let COMPAT_ULT = null;
+function compat(ctx) {
+  if (!ctx || ctx.cargar) return ctx;
+  ctx.cargar = (a, f) => ctx.api(a).then(d => { COMPAT_ULT = [a, f]; f(d, {}); return d; });
+  ctx.refrescar = () => { const u = COMPAT_ULT; if (u) ctx.api(u[0]).then(d => u[1](d, { fondo: true })).catch(() => {}); };
+  ctx.enviar = (a, args, o) => {
+    o = o || {}; let x = null; try { x = typeof args === 'function' ? args() : args; } catch (e) { x = null; }
+    if (!x) return Promise.resolve(null);
+    return ctx.api(a, Object.assign({}, x, { _ligero: true })).then(
+      r => { try { o.alListo && o.alListo(r); } catch (e) { console.error(e); } ctx.refrescar(); return r; },
+      e => { ctx.aviso(e.message || 'No se pudo guardar el cambio.', 'error'); try { o.alFallar && o.alFallar(e); } catch (x2) {} ctx.refrescar(); return { error: e }; });
+  };
+  return ctx;
+}
 MV.registrar('proyectos', {
   relleno: false,
   async montar(el, ctx) {
-    CTX = ctx; RAIZ = el; D = null;
+    CTX = compat(ctx); RAIZ = el; D = null;
     Object.assign(V, { visible: true, sucio: false, abierto: '', max: 150 });
     Object.assign(F, { q: '', asesor: '', zona: '', seg: '', prod: '' }); F.estados.clear(); F.meses.clear();
     V.vista = 'listado'; V.seg = null; V.segAbierto = ''; V.mesAbierto = false;
@@ -1001,7 +1017,7 @@ MV.registrar('proyectos', {
     });
   },
   async mostrar(ctx) {
-    CTX = ctx; V.visible = true;          // el cascarón actualiza en segundo plano al volver
+    CTX = compat(ctx); V.visible = true;          // el cascarón actualiza en segundo plano al volver
     atenderParams(ctx.params);
   },
   ocultar() { V.visible = false; if (FP.el && !FP.el.hidden) cerrarFormulario(); }
