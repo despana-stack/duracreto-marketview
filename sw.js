@@ -1,9 +1,13 @@
-// Duracreto MarketView — service worker. Permite instalar la app y abrirla rápido. Nunca guarda datos del servidor.
+// Duracreto MarketView — service worker. Permite instalar la app y abrirla rápido. Nunca guarda datos del servidor
+// (los datos guardados en el dispositivo los maneja core.js en IndexedDB, por usuario, y se borran al cerrar sesión).
 // Al publicar cambios en archivos de la app, sube VERSION en core.js y aquí (deben coincidir).
-const VERSION = '1.9.5';
+const VERSION = '2.0.0';
 const CACHE = 'marketview-' + VERSION;
 const APP = ['./', 'index.html', 'core.css', 'core.js', 'config.js', 'manifest.webmanifest',
-  'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png', 'icons/logo-claro.png', 'icons/logo-oscuro.png'];
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png', 'icons/logo-claro.png', 'icons/logo-oscuro.png',
+  // Secciones: se guardan al instalar esta versión; se piden con ?v=VERSION y salen de aquí sin esperar a la red.
+  'mapa/mapa.js', 'mapa/mapa.css', 'proyectos/proyectos.js', 'proyectos/proyectos.css',
+  'precios/precios.js', 'precios/precios.css', 'dashboard/dashboard.js', 'dashboard/dashboard.css'];
 // Librerías y tipografías externas: se guardan la primera vez (no cambian). Los mapas base y la API nunca se guardan.
 const LIBRERIAS = /(^|\.)(cdnjs\.cloudflare\.com|unpkg\.com|cdn\.jsdelivr\.net|fonts\.googleapis\.com|fonts\.gstatic\.com)$/;
 
@@ -16,7 +20,13 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   const u = new URL(e.request.url);
-  if (u.origin === location.origin) {
+  if (u.origin === location.origin && u.searchParams.get('v') === VERSION) {
+    // Archivo de una sección de ESTA versión: no cambia, sale de la copia guardada al instante.
+    e.respondWith(caches.open(CACHE).then(c => c.match(e.request, { ignoreSearch: true }).then(r => r || fetch(e.request).then(res => {
+      if (res.ok) { const cp = res.clone(); c.put(e.request, cp); }
+      return res;
+    }))));
+  } else if (u.origin === location.origin) {
     // Archivos de la app y de los módulos: primero la red (para recibir cambios); sin internet, la copia guardada.
     e.respondWith(fetch(e.request).then(r => {
       if (r.ok) { const c = r.clone(); caches.open(CACHE).then(x => x.put(e.request, c)); }

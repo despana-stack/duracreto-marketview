@@ -19,11 +19,21 @@
  *     Espera hasta 60 s; las acciones cuyo nombre empieza con «subir» (ej. precios.subirAnexo) esperan 300 s.
  *     Otro tiempo: ctx.api('precios.exportar', args, { tiempo: 120 }).
  *   Cambio de tema: window.addEventListener('mv:tema', e => e.detail.tema)  ('light' | 'dark').
+ *
+ * VELOCIDAD (2.0): datos guardados en el dispositivo y envíos en cola.
+ *   ctx.cargar('mod.cargar', (datos, info) => {...})  → entrega al instante lo último guardado en el dispositivo
+ *       (info.cache = true) y actualiza en segundo plano; si el servidor trae algo distinto, vuelve a llamar con
+ *       info.fondo = true. Sin nada guardado (o tras recargar la página) espera la carga completa. Promise = primeros datos.
+ *   ctx.refrescar()  → actualiza en segundo plano todo lo que el módulo cargó con ctx.cargar (no hace esperar).
+ *   ctx.enviar('mod.accion', args | () => args, { alListo(r), alFallar(e) })  → cola en orden al servidor. El módulo
+ *       ya pintó el cambio; si el servidor lo rechaza, aviso + los datos vuelven a lo que diga el servidor.
+ *       args como función: se arma al momento de enviar (para usar ids que llegaron antes); si devuelve null, se omite.
+ *   Mientras haya envíos o refrescos, el ⟳ gira. ⟳, deslizar hacia abajo o recargar la página = carga completa.
  *   Todo lo del módulo va con prefijo propio (.mapa-…, precios…) y sin variables globales sueltas.
  */
 (function () {
   'use strict';
-  const VERSION = '1.9.5';              // súbala junto con VERSION en sw.js cada vez que publique cambios
+  const VERSION = '2.0.0';              // súbala junto con VERSION en sw.js cada vez que publique cambios
   const API_URL = String(window.API_URL || '').trim();
   const DEMO = !API_URL;
   const K = { ses: 'mv_sesion', mod: 'mv_modulo', tema: 'mv_tema', tip: 'mv_tip_instalar' };
@@ -74,6 +84,118 @@
   const iniciales = n => String(n || '?').trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase();
   const esCelular = () => !matchMedia('(min-width:1024px)').matches;
   const temaActual = () => document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+
+  /* ===================== Datos guardados en el dispositivo (IndexedDB, por usuario) ===================== */
+  const IDB = (() => {
+    let dbp = null;
+    const abrirDb = () => dbp || (dbp = new Promise((ok, mal) => {
+      try {
+        const r = indexedDB.open('marketview', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('datos');
+        r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error);
+      } catch (e) { mal(e); }
+    }));
+    const op = (modo, fn) => abrirDb().then(db => new Promise((ok, mal) => {
+      const t = db.transaction('datos', modo), q = fn(t.objectStore('datos'));
+      t.oncomplete = () => ok(q && q.result); t.onerror = () => mal(t.error); t.onabort = () => mal(t.error);
+    })).catch(() => null);
+    return { get: k => op('readonly', st => st.get(k)), set: (k, v) => op('readwrite', st => st.put(v, k)), vaciar: () => op('readwrite', st => st.clear()) };
+  })();
+  // Recargar la página (F5, ⟳, deslizar hacia abajo) = carga completa desde el servidor, sin usar lo guardado.
+  const RECARGA = (() => { try { const n = performance.getEntriesByType('navigation')[0]; return !!n && n.type === 'reload'; } catch (e) { return false; } })();
+  const completos = {};                 // acciones ya cargadas completas en esta recarga
+  const SUBS = {};                      // accion → { mod, alDatos, v }
+  const enCurso = {};                   // accion → Promise del refresco en segundo plano
+  const COLA = [];                      // envíos pendientes, en orden
+  let enviando = false, genCola = 0, ocupados = 0;
+  const porRefrescar = new Set(), porForzar = new Set();
+  const claveDatos = a => 'u:' + (S && S.usuario.id) + '|' + a;
+  function giro() { const b = $('#mvRef'); if (b) b.classList.toggle('girando', ocupados > 0 || COLA.length > 0 || enviando); }
+  function ocupar(d) { ocupados = Math.max(0, ocupados + d); giro(); }
+  function guardarDatos(accion, d) {
+    if (!S || !d) return;
+    if (SUBS[accion]) SUBS[accion].v = d._v || null;
+    IDB.set(claveDatos(accion), { v: d._v || null, d: d, t: Date.now() });
+  }
+  async function cargarDatos(mod, accion, alDatos) {
+    const s = SUBS[accion] = { mod: mod, alDatos: alDatos, v: null };
+    if (!(RECARGA && !completos[accion])) {
+      const g = await IDB.get(claveDatos(accion));
+      if (g && g.d && SUBS[accion] === s) {
+        s.v = g.v; alDatos(g.d, { cache: true });
+        refrescarFondo(accion);
+        return g.d;
+      }
+    }
+    completos[accion] = true;
+    const d = await api(accion, {});
+    if (SUBS[accion] !== s) return d;
+    guardarDatos(accion, d); alDatos(d, {});
+    return d;
+  }
+  /** Pide los datos en segundo plano (con la huella de lo que ya hay: si no cambió, el servidor responde «sin cambios»). */
+  function refrescarFondo(accion, forzar) {
+    const s = SUBS[accion];
+    if (!s || !S || DEMO) return Promise.resolve();
+    if (COLA.length || enviando) { porRefrescar.add(accion); if (forzar) porForzar.add(accion); return Promise.resolve(); }
+    if (enCurso[accion]) return enCurso[accion];
+    const gen = genCola;
+    ocupar(1);
+    return (enCurso[accion] = api(accion, forzar ? {} : { _v: s.v }).then(d => {
+      if (!d || SUBS[accion] !== s) return;
+      // Si mientras tanto se guardó algo, esta respuesta puede no incluirlo: se repite al vaciarse la cola.
+      if (gen !== genCola || COLA.length || enviando) { porRefrescar.add(accion); if (forzar) porForzar.add(accion); return; }
+      if (d.sinCambios) return;
+      guardarDatos(accion, d);
+      s.alDatos(d, { fondo: true });
+    }).catch(e => console.error(e)).finally(() => { delete enCurso[accion]; ocupar(-1); }));
+  }
+  function refrescarMod(mod, forzar) { Object.keys(SUBS).forEach(a => { if (SUBS[a].mod === mod) refrescarFondo(a, forzar); }); }
+  function olvidarMod(mod) { Object.keys(SUBS).forEach(a => { if (!mod || SUBS[a].mod === mod) delete SUBS[a]; }); }
+
+  /** Cola de envíos: uno a la vez, en orden. Nunca rechaza (el aviso de error lo da la cola). */
+  function enviar(mod, accion, args, opts) {
+    return new Promise(ok => {
+      COLA.push({ mod: mod, accion: accion, args: args, opts: opts || {}, ok: ok });
+      genCola++; giro(); procesarCola();
+    });
+  }
+  let avisoRed = false;
+  async function procesarCola() {
+    if (enviando) return;
+    enviando = true; giro();
+    try {
+      while (COLA.length && S) {
+        const it = COLA[0];
+        let args;
+        try { args = typeof it.args === 'function' ? it.args() : it.args; } catch (e) { console.error(e); args = null; }
+        if (args === null || args === undefined) { COLA.shift(); it.ok(null); continue; }
+        try {
+          const r = await api(it.accion, Object.assign({}, args, { _ligero: true }));
+          COLA.shift(); avisoRed = false;
+          try { it.opts.alListo && it.opts.alListo(r); } catch (e) { console.error(e); }
+          it.ok(r);
+        } catch (e) {
+          if (e.codigo === 'red' && S) {           // sin conexión: se reintenta en unos segundos, en el mismo orden
+            if (!avisoRed) { avisoRed = true; aviso('Sin conexión: sus cambios se enviarán al volver la conexión.', 'error'); }
+            await new Promise(r => setTimeout(r, 5000));
+            continue;
+          }
+          COLA.shift();
+          aviso(e.message || 'No se pudo guardar el cambio.', 'error');
+          try { it.opts.alFallar && it.opts.alFallar(e); } catch (x) { console.error(x); }
+          porForzar.add('*' + it.mod);              // la pantalla vuelve a lo que diga el servidor
+          it.ok({ error: e });
+        }
+      }
+    } finally { enviando = false; giro(); }
+    if (!S || COLA.length) return;
+    // Cola vacía: se trae del servidor lo que quedó pendiente (y lo del módulo que tuvo un rechazo, completo).
+    const forz = new Set(porForzar); porForzar.clear(); porRefrescar.clear();
+    Object.keys(SUBS).forEach(a => refrescarFondo(a, forz.has(a) || forz.has('*' + SUBS[a].mod)));
+  }
+  window.addEventListener('beforeunload', e => { if (COLA.length || enviando) { e.preventDefault(); e.returnValue = 'Hay cambios que todavía se están enviando.'; return e.returnValue; } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && S && actual) refrescarMod(actual); });
 
   /* ===================== Servidor ===================== */
   // opts.tiempo = segundos de espera (por defecto 60; las acciones que suben archivos, «…subir…», esperan 300).
@@ -165,10 +287,13 @@
       try { def && def.desmontar && EST[k].montado && def.desmontar(); } catch (e) { console.error(e); }
       delete EST[k];
     });
+    olvidarMod(null);
     actual = null;
   }
   function cerrarLocal() {
     S = null; store.del(K.ses);
+    COLA.length = 0; olvidarMod(null);
+    IDB.vaciar();                       // lo guardado en el dispositivo se borra al cerrar sesión
     soltarModulos();
   }
   async function cerrarSesion() {
@@ -204,9 +329,38 @@
     $('#mvNav').onclick = e => { const b = e.target.closest('[data-mod]'); if (b) irA(b.dataset.mod); };
     $('#mvYo').onclick = abrirMenu; $('#mvYoCel').onclick = abrirMenu;
     $('#mvTemaB').onclick = () => { cambiarTema(); $('#mvTemaB').setAttribute('aria-pressed', String(temaActual() === 'dark')); };
-    $('#mvRef').onclick = () => { $('#mvRef').classList.add('girando'); setTimeout(() => location.reload(), 150); };
+    $('#mvRef').onclick = recargar;
+    activarDeslizar($('#mv-main'));
+    giro();
     abrir(modDesdeHash() || store.get(K.mod) || mods[0].id);
     sugerirInstalar();
+  }
+
+  /** ⟳ y deslizar hacia abajo: recarga la página = todo completo desde el servidor. */
+  function recargar() { const b = $('#mvRef'); if (b) b.classList.add('girando'); setTimeout(() => location.reload(), 150); }
+  function activarDeslizar(main) {
+    if (!main || !('ontouchstart' in window)) return;
+    let y0 = null, dy = 0, ind = null;
+    const arriba = t => { for (let e = t; e && e !== document.body; e = e.parentElement) { if (e.scrollTop > 0) return false; } return (window.scrollY || 0) <= 0; };
+    main.addEventListener('touchstart', e => {
+      y0 = null; dy = 0;
+      if (e.touches.length !== 1 || e.target.closest('.leaflet-container, input, textarea, select, [data-sin-deslizar]') || !arriba(e.target)) return;
+      y0 = e.touches[0].clientY;
+    }, { passive: true });
+    main.addEventListener('touchmove', e => {
+      if (y0 === null) return;
+      dy = e.touches[0].clientY - y0;
+      if (dy <= 0) { if (ind) { ind.remove(); ind = null; } return; }
+      if (!ind) { ind = document.createElement('div'); ind.className = 'mv-deslizar'; ind.innerHTML = I.actualizar; document.body.appendChild(ind); }
+      const k = Math.min(1, dy / 90);
+      ind.style.transform = 'translate(-50%,' + Math.round(k * 64) + 'px) rotate(' + Math.round(k * 270) + 'deg)';
+      ind.classList.toggle('listo', dy > 90);
+    }, { passive: true });
+    main.addEventListener('touchend', () => {
+      if (ind) { ind.remove(); ind = null; }
+      if (y0 !== null && dy > 90) recargar();
+      y0 = null; dy = 0;
+    });
   }
 
   function modDesdeHash() {
@@ -254,7 +408,7 @@
       const def = REG[id], ctx = contexto(id);
       st.el.classList.toggle('relleno', def.relleno !== false);
       if (!st.montado) { st.el.innerHTML = ''; st.montado = true; await def.montar(st.el, ctx); }
-      else if (def.mostrar) await def.mostrar(ctx);
+      else { if (def.mostrar) await def.mostrar(ctx); refrescarMod(id); }
     } catch (e) {
       console.error(e);
       st.montado = false;
@@ -284,7 +438,10 @@
   function contexto(id) {
     return {
       usuario: S.usuario, rol: S.usuario.roles[id], modulo: id, params: Object.assign({}, params),
-      api: api, aviso: aviso, abrir: irA, tema: temaActual, esCelular: esCelular, version: VERSION, demo: DEMO
+      api: api, aviso: aviso, abrir: irA, tema: temaActual, esCelular: esCelular, version: VERSION, demo: DEMO,
+      cargar: (accion, alDatos) => cargarDatos(id, accion, alDatos),
+      refrescar: forzar => refrescarMod(id, forzar),
+      enviar: (accion, args, opts) => enviar(id, accion, args, opts)
     };
   }
 
@@ -380,7 +537,9 @@
         catch (e) { aviso(e.message, 'error'); } finally { b.disabled = false; }
       };
     },
-    usuario: () => (S ? S.usuario : null), tema: temaActual
+    usuario: () => (S ? S.usuario : null), tema: temaActual,
+    /** Hay envíos pendientes en la cola (para que un módulo no se recargue encima). */
+    pendientes: () => COLA.length + (enviando ? 1 : 0)
   };
 
   render();

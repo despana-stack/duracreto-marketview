@@ -174,3 +174,7 @@ img{max-width:100%}
 .mv-pronto h2{font-size:20px;margin:0 0 8px}
 .mv-pronto p{color:var(--muted);margin:0 0 18px}
 .mv-pronto .etq{display:inline-block;background:var(--warn-bg);color:var(--warn);font-weight:600;font-size:12px;border-radius:999px;padding:4px 12px;margin-bottom:14px}
+/* Deslizar hacia abajo para recargar (celular) */
+.mv-deslizar{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 8px);z-index:90;width:38px;height:38px;border-radius:50%;background:var(--surface);color:var(--muted);box-shadow:0 4px 14px rgba(0,0,0,.18);display:grid;place-items:center;transform:translate(-50%,0);pointer-events:none}
+.mv-deslizar svg{width:20px;height:20px}
+.mv-deslizar.listo{color:var(--accent)}

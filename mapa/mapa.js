@@ -143,15 +143,11 @@ const vivo = () => !!(RAIZ && RAIZ.isConnected && S);
 
 /* ---------- servidor ---------- */
 async function api(accion, args) { return CTX.api(accion, args); }
-function refrescar() {
-  if (!vivo() || refrescando) return refrescando || Promise.resolve();
-  refrescando = (async () => {
-    try { aplicar(await api('mapa.cargar')); }
-    catch (e) { console.error(e); }
-    finally { refrescando = null; }
-  })();
-  return refrescando;
-}
+/* Actualización en segundo plano: la hace el cascarón (ctx.cargar / ctx.refrescar) y llega por alDatos. */
+function refrescar() { if (vivo() && CTX) CTX.refrescar(); return Promise.resolve(); }
+/** Datos nuevos en segundo plano: si se está moviendo un punto o editando una geocerca, se aplican al terminar. */
+function aplicarFondo(d) { if (!vivo()) return; if (ocupado() || !S.visible || document.hidden) { S.pendienteD = d; return; } aplicar(d); }
+function aplicarPendiente() { if (S && S.pendienteD && !ocupado() && S.visible && !document.hidden) { const d = S.pendienteD; S.pendienteD = null; aplicar(d); } }
 /* Avisa a Mis proyectos que la base cambió (ubicación corregida, geocerca). */
 function avisarCambio() { window.dispatchEvent(new CustomEvent('mv-mapa:cambio', { detail: { origen: 'mapa' } })); }
 window.addEventListener('mv-mapa:cambio', e => {
@@ -347,8 +343,7 @@ function dibujarPanel() {
         </div>
       </div>
     </div>
-    <button type="button" class="btn ghost" data-accion="limpiar"${nFiltros() ? '' : ' hidden'}>Mostrar todo (quitar filtros)</button>
-    <p class="leido">Datos de la base al ${esc(d.leido || '')}</p>`;
+    <button type="button" class="btn ghost" data-accion="limpiar"${nFiltros() ? '' : ' hidden'}>Mostrar todo (quitar filtros)</button>`;
   dibujarGeoLista(); dibujarResumen();
 }
 function dibujarCapasPop() {
@@ -436,7 +431,7 @@ function alternarPanel() {
   pintarPestana();
   if (S.panelOculto) cerrarSug();
   // Leaflet necesita recalcular el tamaño cuando el mapa se agranda o se achica.
-  setTimeout(() => M.map && M.map.invalidateSize({ pan: false }), 260);
+  setTimeout(() => M.map && M.map.getContainer().offsetWidth && M.map.invalidateSize({ pan: false }), 260);
 }
 
 function eventos() {
@@ -768,15 +763,18 @@ function empezarMover(p) {
     <button type="button" class="btn primary" id="mapa-mov-ok">Guardar ubicación</button><button type="button" class="btn ghost" id="mapa-mov-no">Cancelar</button>`);
   $('mov-no').onclick = () => terminarMover();
   $('mov-ok').onclick = async ev => {
-    const btn = ev.currentTarget, ll = m.getLatLng(); btn.disabled = true; btn.textContent = 'Guardando…';
-    try { const r = await api('mapa.moverProyecto', { id: p.id, lat: ll.lat, lng: ll.lng }); terminarMover(); aplicar(r.datos); avisarCambio(); aviso('Ubicación guardada en la base.'); }
-    catch (e) { btn.disabled = false; btn.textContent = 'Guardar ubicación'; aviso(e.message || 'No se pudo guardar.', 'error'); }
+    // Se ve guardado al instante; el envío va en la cola del cascarón.
+    const ll = m.getLatLng(), lat = Math.round(ll.lat * 1e6) / 1e6, lng = Math.round(ll.lng * 1e6) / 1e6;
+    p.lat = lat; p.lng = lng; p.aprox = 'No – ajustada en el mapa';
+    terminarMover(); aplicar(S.d); aviso('Ubicación guardada en la base.');
+    CTX.enviar('mapa.moverProyecto', { id: p.id, lat, lng }, { alListo: avisarCambio });
   };
   return b;
 }
 function moverAqui(ev) { if (S.mover) S.mover.m.setLatLng(ev.latlng); }
 function terminarMover() {
   if (!S.mover) return;
+  setTimeout(aplicarPendiente, 0);
   M.map.off('click', moverAqui); M.map.removeLayer(S.mover.m);
   S.mover = null; banner(''); dibujarCapa('proyectos');
 }
@@ -833,19 +831,18 @@ function confirmarBorrado(n) {
 async function guardarGeo(borrar) {
   const e = S.editGeo; if (!e) return;
   if (borrar && !confirmarBorrado(e.nombre)) return;
-  const b = $('geo-ok'); b.disabled = true; b.textContent = 'Guardando…';
-  try {
-    const r = await api('mapa.guardarGeocerca', { nombre: e.nombre, puntos: borrar ? [] : e.pts.map(p => [p[0], p[1]]) });
-    aplicar(r.datos); avisarCambio();
-    aviso(borrar ? 'Geocerca borrada.' : 'Geocerca de ' + e.nombre + ' guardada en la base.');
-    if (borrar) terminarGeo(); else { const b2 = $('geo-ok'); if (b2) { b2.disabled = false; b2.textContent = 'Guardar'; } }
-  } catch (err) { b.disabled = false; b.textContent = 'Guardar'; aviso(err.message || 'No se pudo guardar.', 'error'); }
+  // Se ve guardado al instante; el envío va en la cola del cascarón.
+  const puntos = borrar ? [] : e.pts.map(p => [p[0], p[1]]);
+  const a = (S.d.asesores || []).find(x => x.nombre === e.nombre); if (a) a.geocerca = puntos.length ? puntos : null;
+  aviso(borrar ? 'Geocerca borrada.' : 'Geocerca de ' + e.nombre + ' guardada en la base.');
+  if (borrar) terminarGeo(); else dibujarCapa('geocercas');
+  CTX.enviar('mapa.guardarGeocerca', { nombre: e.nombre, puntos }, { alListo: avisarCambio });
 }
-function terminarGeo() { limpiarEdicion(); S.editGeo = null; banner(''); dibujarCapa('geocercas'); dibujarGeoLista(); }
+function terminarGeo() { limpiarEdicion(); S.editGeo = null; banner(''); dibujarCapa('geocercas'); dibujarGeoLista(); setTimeout(aplicarPendiente, 0); }
 
 /* ---------- refresco automático y tema ---------- */
 const ocupado = () => !!(S && (S.editGeo || S.mover));
-document.addEventListener('visibilitychange', () => { if (!document.hidden && vivo() && S.visible && !ocupado()) refrescar(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && vivo() && S.visible && !ocupado()) { aplicarPendiente(); refrescar(); } });
 window.addEventListener('mv:tema', () => {
   if (!vivo() || !M.map) return;
   ponerBase(); dibujarCapa('proyectos'); if (!$('capas-pop').hidden) dibujarCapasPop();
@@ -863,13 +860,27 @@ MV.registrar('mapa', {
     CTX = ctx; RAIZ = el; estadoNuevo();
     S.pendiente = (ctx.params && ctx.params.id) || null;
     esqueleto();
-    const [datos] = await Promise.all([api('mapa.cargar'), cargarLibs()]);
-    // Si el cascarón volvió a montar el módulo mientras esperábamos (p. ej. cambiaron los roles), este montaje ya no vale.
+    const libs = cargarLibs();
+    let ultimo = null, creado = false;
+    // Lo último guardado en el dispositivo se dibuja al instante (en cuanto cargan las librerías); el cascarón actualiza en segundo plano.
+    const primeros = new Promise((ok, mal) => {
+      ctx.cargar('mapa.cargar', d => {
+        ultimo = d;
+        if (creado) { aplicarFondo(d); return; }
+        libs.then(() => {
+          // Si el cascarón volvió a montar el módulo mientras esperábamos (p. ej. cambiaron los roles), este montaje ya no vale.
+          if (creado || RAIZ !== el || !vivo()) return ok();
+          creado = true;
+          crearMapa();
+          aplicar(ultimo, true);
+          setTimeout(() => M.map && M.map.getContainer().offsetWidth && M.map.invalidateSize(), 60);
+          abrirPendiente();
+          ok();
+        }, mal);
+      }).catch(mal);
+    });
+    await primeros;
     if (RAIZ !== el || !vivo()) return;
-    crearMapa();
-    aplicar(datos, true);
-    setTimeout(() => M.map && M.map.invalidateSize(), 60);
-    abrirPendiente();
     clearInterval(TIMER);
     TIMER = setInterval(() => { if (vivo() && S.visible && !document.hidden && !ocupado()) refrescar(); }, 300000);
   },
@@ -877,9 +888,9 @@ MV.registrar('mapa', {
     CTX = ctx; if (!vivo()) return;
     S.visible = true;
     if (ctx.params && ctx.params.id && /[?&]id=/.test(location.hash)) S.pendiente = ctx.params.id;
-    setTimeout(() => M.map && M.map.invalidateSize(), 30);
-    if ((S.sucio || Date.now() - S.cargado > 120000) && !ocupado()) { S.sucio = false; await refrescar(); }
-    abrirPendiente();
+    setTimeout(() => M.map && M.map.getContainer().offsetWidth && M.map.invalidateSize(), 30);
+    setTimeout(aplicarPendiente, 60);     // datos que llegaron mientras estaba oculto
+    abrirPendiente();                     // el cascarón actualiza en segundo plano al volver
   },
   ocultar() { if (S) { S.visible = false; cerrarSug(); } }
 });

@@ -177,17 +177,35 @@ const verMapa = () => !!(CTX && CTX.usuario.roles && CTX.usuario.roles.mapa);
 const catalogo = () => (D && D.catalogo) || [];
 const prodNombre = id => { const p = catalogo().find(x => x.id === id); return p ? p.nombre + (p.esp ? ' (' + p.esp + ')' : '') : ''; };
 
-async function refrescar() {
-  if (!vivo() || refrescando) return refrescando || undefined;
-  refrescando = (async () => { try { aplicar(await CTX.api('proyectos.cargar')); } catch (e) { console.error(e); } finally { refrescando = null; } })();
-  return refrescando;
-}
-function aplicar(d) {
+/* Actualización en segundo plano: la hace el cascarón (ctx.cargar / ctx.refrescar) y llega por aplicar(d, info). */
+function refrescar() { if (vivo() && CTX) CTX.refrescar(); }
+function aplicar(d, info) {
   if (!d) return;
-  D = d; V.cargado = Date.now();
+  // Datos nuevos en segundo plano con el formulario abierto: se aplican al cerrarlo (no se pierde lo escrito).
+  if (info && info.fondo && FP.el && !FP.el.hidden) { V.pendiente = d; return; }
+  D = d; V.cargado = Date.now(); V.pendiente = null;
   if (d.mesActual) R.hoy = d.mesActual;
   if (!F.meses.size) F.meses.add(R.hoy);
-  if (vivo() && (!FP.el || FP.el.hidden)) pintar();
+  if (vivo() && (!FP.el || FP.el.hidden)) quieto(pintar);
+}
+/** Redibuja sin mover la pantalla (conserva el desplazamiento de la página y de la tabla). */
+function quieto(fn) {
+  const els = [document.scrollingElement, document.getElementById('mv-main'), RAIZ && RAIZ.querySelector('.tabla-w')].filter(Boolean);
+  const pos = els.map(e => [e.scrollTop, e.scrollLeft]);
+  fn();
+  const els2 = [document.scrollingElement, document.getElementById('mv-main'), RAIZ && RAIZ.querySelector('.tabla-w')];
+  els2.forEach((e, i) => { if (e && pos[i]) { e.scrollTop = pos[i][0]; e.scrollLeft = pos[i][1]; } });
+}
+/* ---------- envíos en cola (se ve guardado al instante; el servidor confirma después) ---------- */
+const IDS = {};                                   // id provisional «TMP-…» → id real (proyectos y líneas)
+const tmp = () => 'TMP-' + Math.random().toString(36).slice(2, 10);
+const real = id => IDS[id] || id;
+const hoyISO = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const SEG_LARGO = { vertical: 'Edificación vertical', casa: 'Edificación horizontal', industria: 'Edificación industrial', vial: 'Infraestructura vial', otro: 'Otro' };
+/** Pone los ids reales que mandó el servidor en lo que ya está en pantalla. */
+function renombrar() {
+  if (!D) return;
+  D.proyectos.forEach(p => { if (IDS[p.id]) { if (V.abierto === p.id) V.abierto = IDS[p.id]; p.id = IDS[p.id]; } (p.lineas || []).forEach(l => { if (IDS[l.id]) l.id = IDS[l.id]; }); });
 }
 /* Avisa al mapa que la base cambió, para que se actualice al volver. */
 function avisarCambio() { window.dispatchEvent(new CustomEvent('mv-mapa:cambio', { detail: { origen: 'proyectos' } })); }
@@ -341,7 +359,7 @@ function pintar() {
       <button type="button" class="tm-h" data-accion="tm" aria-expanded="${V.tm}">Totales por mes ${IC_FLECHA}</button>
       ${V.tm ? totalesPorMes(rows) : ''}
     </section>
-    <p class="leido">Datos de la base al ${esc(D.leido || '')}</p>
+
   </div></div>`;
   if (tenia) { const i = $('q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
 }
@@ -506,9 +524,11 @@ function eventosLista() {
         const pr = p(b.dataset.estP), k = b.dataset.estV; if (!pr || estadoK(pr.estado) === k) return;
         let comp = '';
         if (k === 'competencia') { comp = await pedirCompetidor(pr.comp); if (comp === null) return; }
-        b.disabled = true;
-        try { const r = await CTX.api('proyectos.estado', { id: pr.id, estado: estadoN(k), comp }); aplicar(r.datos); avisarCambio(); aviso(`${pr.proyecto || pr.id}: ${estadoN(k)}.`); }
-        catch (e) { b.disabled = false; aviso(e.message || 'No se pudo guardar.', 'error'); }
+        const estado = estadoN(k);
+        pr.estado = estado; pr.act = hoyISO();
+        if (k === 'competencia') pr.comp = comp; if (k === 'ganado') pr.comp = '';
+        quieto(pintar); aviso(`${pr.proyecto || pr.id}: ${estado}.`);
+        CTX.enviar('proyectos.estado', () => { const id = real(pr.id); return /^TMP-/.test(id) ? null : { id, estado, comp }; }, { alListo: avisarCambio });
         return;
       }
       return;
@@ -604,12 +624,11 @@ function pedirMotivoBaja(pr) {
 async function eliminarProyecto(pr, desdeFormulario) {
   if (!pr || !puedeEditar(pr)) return;
   const r0 = await pedirMotivoBaja(pr); if (!r0) return;
-  try {
-    const r = await CTX.api('proyectos.eliminar', { id: pr.id, motivo: r0.motivo, nota: r0.nota });
-    if (desdeFormulario) cerrarFormulario();
-    aplicar(r.datos); avisarCambio();
-    aviso(`Se eliminó «${pr.proyecto || pr.id}».`);
-  } catch (e) { aviso(e.message || 'No se pudo eliminar.', 'error'); }
+  D.proyectos = D.proyectos.filter(x => x !== pr);
+  if (V.abierto === pr.id) V.abierto = '';
+  if (desdeFormulario) cerrarFormulario(); else quieto(pintar);
+  aviso(`Se eliminó «${pr.proyecto || pr.id}».`);
+  CTX.enviar('proyectos.eliminar', () => { const id = real(pr.id); return /^TMP-/.test(id) ? null : { id, motivo: r0.motivo, nota: r0.nota }; }, { alListo: avisarCambio });
 }
 /* Confirmación simple (sí / no) */
 function confirmar(titulo, texto, si) {
@@ -650,7 +669,8 @@ function cerrarFormulario() {
   if (!FP.el) return;
   FP.el.hidden = true; FP.scrim.hidden = true; FP.dlg.hidden = true;
   if (FP.map) { FP.map.remove(); FP.map = null; FP.marca = null; }
-  if (vivo()) pintar();
+  if (V.pendiente) { D = V.pendiente; V.pendiente = null; if (D.mesActual) R.hoy = D.mesActual; }
+  if (vivo()) quieto(pintar);
 }
 function pintarFormulario() {
   const d = FP.d;
@@ -834,7 +854,7 @@ async function iniciarMiniMapa() {
   L.tileLayer(ESRI + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, opacity: .9 }).addTo(mm);
   if (d.lat != null) ponerMarca([d.lat, d.lng], false);
   mm.on('click', ev => ponerMarca([ev.latlng.lat, ev.latlng.lng], true));
-  setTimeout(() => mm.invalidateSize(), 120);
+  setTimeout(() => { if (FP.map === mm) mm.invalidateSize(); }, 120);   // el formulario pudo cerrarse antes
 }
 function ponerMarca(ll, centrar) {
   const d = FP.d; d.lat = Math.round(ll[0] * 1e6) / 1e6; d.lng = Math.round(ll[1] * 1e6) / 1e6;
@@ -910,18 +930,37 @@ async function clicFormulario(ev) {
       (malLinea && cu && /no suman/.test(malLinea) ? cu : err).scrollIntoView({ block: 'center', behavior: 'smooth' });
       return;
     }
-    b.disabled = true; b.textContent = 'Guardando…';
-    try {
-      const r = await CTX.api('proyectos.guardar', {
-        id: d.id, cliente: d.cliente, proyecto: d.proyecto, tipo: d.tipo, ref: d.ref, lat: d.lat, lng: d.lng, estado: d.estado, comp: d.comp, notas: d.notas,
-        asesor: D.editaTodo ? d.asesor : undefined,
-        lineas: d.lineas.map(l2 => { const m = {}; R.meses(l2).forEach(k => { m[k] = l2.m[k] || 0; }); return { id: l2.id, neg: l2.neg, cat: l2.cat, prod: l2.prod, total: Number(l2.total), mes: l2.mes, plazo: Number(l2.plazo), m, fij: [...l2.fij] }; })
-      });
-      const nuevo = !FP.p;
-      D = r.datos; V.cargado = Date.now(); V.abierto = r.id;
-      cerrarFormulario(); avisarCambio();
-      aviso(nuevo ? 'Proyecto registrado (' + r.id + ').' : 'Proyecto actualizado.');
-    } catch (e) { b.disabled = false; b.textContent = FP.p ? 'Guardar cambios' : 'Registrar proyecto'; err.textContent = e.message || 'No se pudo guardar.'; }
+    // Se ve guardado al instante; el envío va en la cola (en orden) y el servidor confirma después.
+    const nuevo = !FP.p, idLocal = nuevo ? tmp() : d.id;
+    const lineas = d.lineas.map(l2 => { const m = {}; R.meses(l2).forEach(k => { m[k] = Number(l2.m[k]) || 0; }); return { id: l2.id || tmp(), neg: l2.neg, cat: l2.cat, prod: l2.prod, total: Number(l2.total), mes: l2.mes, plazo: Number(l2.plazo), m, fij: [...l2.fij] }; });
+    const envio = { cliente: d.cliente, proyecto: d.proyecto, tipo: d.tipo, ref: d.ref, lat: d.lat, lng: d.lng, estado: d.estado, comp: d.estado === 'Ganado' ? '' : d.comp, notas: d.notas,
+      asesor: D.editaTodo ? d.asesor : undefined, lineas };
+    const base = FP.p || {};
+    const movio = d.lat != null && (base.lat !== d.lat || base.lng !== d.lng);
+    const pl = Object.assign(base, {
+      id: idLocal, cliente: d.cliente, proyecto: d.proyecto, segmento: SEG_LARGO[d.tipo] || base.segmento, ref: d.ref, lat: d.lat, lng: d.lng,
+      estado: d.estado, comp: envio.comp, notas: d.notas, act: hoyISO(),
+      asesor: D.editaTodo ? d.asesor : (base.asesor || (D.oficina ? (D.nombreOficina || 'Oficina') : miNombre())),
+      aprox: movio ? 'No – marcada en el mapa' : (d.lat == null ? 'Sí – por la dirección escrita' : base.aprox),
+      mes: lineas.map(l => l.mes).sort()[0] || base.mes,
+      lineas: lineas.map(l => Object.assign({}, l, { cat: l.neg === 'prefabricados' ? (prodNombre(l.prod) || l.cat) : l.cat, uni: NEG[l.neg].u }))
+    });
+    if (nuevo) D.proyectos.unshift(pl);
+    V.abierto = idLocal;
+    cerrarFormulario();
+    aviso(nuevo ? 'Proyecto registrado.' : 'Proyecto actualizado.');
+    CTX.enviar('proyectos.guardar', () => {
+      const id = nuevo ? undefined : real(idLocal);
+      if (id && /^TMP-/.test(id)) return null;          // su registro no llegó al servidor: este cambio ya no aplica
+      return Object.assign({}, envio, { id, lineas: envio.lineas.map(l => Object.assign({}, l, { id: real(l.id) })) });
+    }, { alListo: r => {
+      if (!r) return;
+      if (nuevo && r.id) IDS[idLocal] = r.id;
+      Object.assign(IDS, r.lineas || {});
+      if (pl.lat == null && r.lat != null) { pl.lat = r.lat; pl.lng = r.lng; }   // ubicado por la dirección escrita
+      renombrar(); avisarCambio();
+      if (vivo() && (!FP.el || FP.el.hidden)) quieto(pintar);
+    } });
   }
 }
 
@@ -948,17 +987,21 @@ MV.registrar('proyectos', {
     V.vista = 'listado'; V.seg = null; V.segAbierto = ''; V.mesAbierto = false;
     if (FP.el) cerrarFormulario();
     el.innerHTML = '<div class="proy-raiz"><div class="proy-cargando"><span class="mv-giro"></span> Cargando proyectos…</div></div>';
-    const d = await ctx.api('proyectos.cargar');
-    // Si el cascarón volvió a montar el módulo mientras esperábamos (p. ej. cambiaron los roles), este montaje ya no vale.
-    if (RAIZ !== el || !el.isConnected) return;
-    aplicar(d);
-    eventosLista();
-    pintar();
-    atenderParams(ctx.params);
+    let primera = true;
+    // Lo último guardado en el dispositivo se muestra al instante; el cascarón actualiza en segundo plano.
+    await ctx.cargar('proyectos.cargar', (d, info) => {
+      // Si el cascarón volvió a montar el módulo mientras esperábamos (p. ej. cambiaron los roles), este montaje ya no vale.
+      if (RAIZ !== el || !el.isConnected) return;
+      if (!primera) { aplicar(d, info); return; }
+      primera = false;
+      aplicar(d);
+      eventosLista();
+      pintar();
+      atenderParams(ctx.params);
+    });
   },
   async mostrar(ctx) {
-    CTX = ctx; V.visible = true;
-    if ((V.sucio || Date.now() - V.cargado > 120000) && (!FP.el || FP.el.hidden)) { V.sucio = false; await refrescar(); }
+    CTX = ctx; V.visible = true;          // el cascarón actualiza en segundo plano al volver
     atenderParams(ctx.params);
   },
   ocultar() { V.visible = false; if (FP.el && !FP.el.hidden) cerrarFormulario(); }

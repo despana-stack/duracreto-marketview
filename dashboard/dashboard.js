@@ -630,7 +630,27 @@
       el.addEventListener('change', alCambiar);
       el.addEventListener('input', alEscribir);
       window.addEventListener('mv:tema', alTema);
-      await cargar(false);
+      // Lo último guardado en el dispositivo se muestra al instante; el cascarón actualiza en segundo plano.
+      // «Actualizar» (dashboard.refrescar, desde la plantilla de IT) sigue esperando al servidor.
+      const gen = generacion;
+      let primera = true, ultimo = null;
+      esqueleto();
+      try {
+        await ctx.cargar('dashboard.cargar', d => {
+          if (gen !== generacion || raiz !== el || !d) return;
+          ultimo = d;
+          if (!primera) { if (!cargando) { P = d; prepararEstado(); pintar(); } return; }
+          primera = false; cargando = true;
+          cargarChart().catch(() => null).then(() => {
+            cargando = false;
+            if (gen !== generacion || raiz !== el) return;
+            P = ultimo; prepararEstado(); pintar();
+          });
+        });
+      } catch (e) {
+        if (gen !== generacion || raiz !== el) return;
+        if (e.codigo === 'permiso') pantallaSinAcceso(e.message); else pantallaError(e);
+      }
     },
     mostrar(ctx) {
       C = ctx || C;

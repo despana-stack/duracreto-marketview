@@ -1182,17 +1182,34 @@ async function api(accion, args, opts){
   catch(e){ const err=new Error(e&&e.message||String(e)); err.codigo=e&&e.codigo;
     err.code=err.codigo==="permiso"?"invalid_argument":err.codigo==="sesion"?"revoked":"unavailable"; throw err; }
 }
-let refrescando=null;
 // Aplica los datos y dibuja la pantalla una sola vez (no una vez por tabla).
-function aplicar(d){ if(!d) return; const {me,...t}=d; if(me) actualizarYo(me); Object.assign(CACHE,t); S._lote=true; try{ LST.forEach(emitir); } finally{ S._lote=false; } render(); }
-function refrescar(){
-  if(!S.me||!S.ready) return Promise.resolve(); if(refrescando) return refrescando;
-  refrescando=(async()=>{ try{ aplicar(await api("cargar")); }catch(e){ console.error(e); } finally{ refrescando=null; } })();
-  return refrescando;
+function aplicar(d){ if(!d) return; const {me,_v,sinCambios,...t}=d; if(me) actualizarYo(me); Object.assign(CACHE,t); avisarOyentes(); }
+function avisarOyentes(){ S._lote=true; try{ LST.forEach(emitir); } finally{ S._lote=false; } render(); }
+/* Actualización en segundo plano: la hace el cascarón (ctx.cargar / ctx.refrescar). */
+function refrescar(){ if(S.me&&S.ready&&CTX) CTX.refrescar(); return Promise.resolve(); }
+/* Escrituras: se ven al instante en pantalla (CACHE) y van en la cola del cascarón, en orden.
+   Si el servidor rechaza alguna, el cascarón avisa y vuelve a traer los datos del servidor. */
+const nuevoId=()=>Array.from(crypto.getRandomValues(new Uint8Array(10)),b=>b.toString(16).padStart(2,"0")).join("");
+function escribirLocal(op, path, data, id){
+  const partes=String(path).split("/");
+  if(path==="maestro/v1"){ CACHE.config=op==="delete"?null:(op==="update"?{...(CACHE.config||{}),...data}:{...data}); return; }
+  const col=op==="add"?path:partes.slice(0,-1).join("/"), key=fuente(col).key; if(!key) return;
+  const filas=(CACHE[key]||[]).slice(), i=filas.findIndex(r=>r.id===id);
+  const extra={}; const mh=col.match(/^soporte\/([^/]+)\/mensajes$/); if(mh) extra.hilo=mh[1]; if(key==="hilos") extra.usuario=id;
+  if(op==="delete"){ if(i>=0) filas.splice(i,1); }
+  else if(op==="update"&&i>=0) filas[i]={...filas[i],...data,...extra,id};
+  else { const r={...data,...extra,id}; if(i>=0) filas[i]=r; else filas.push(r); }
+  CACHE[key]=filas;
 }
 async function escribir(op, path, data){
   if(soloConsulta() && !String(path).startsWith("soporte/")){ toast(SIN_AUT); throw Object.assign(new Error(SIN_AUT),{code:"sin_autorizacion"}); }
-  const r=await api("escribir", {op, path, data:data||null}); if(r&&r.datos){ aplicar(r.datos); delete r.datos; } else await refrescar(); return r; }
+  data=data?{...data}:null;
+  let id=String(path).split("/").pop();
+  if(op==="add"){ id=nuevoId(); data={...(data||{}),id}; if(["cotizaciones","maestro/v1/precios"].includes(path)&&S.me) data.por=S.me.usuario||S.me.id; }
+  try{ escribirLocal(op, path, data||{}, id); avisarOyentes(); }catch(e){ console.error(e); }
+  CTX.enviar("precios.escribir", {op, path, data:data||null});
+  return {ok:true, id};
+}
 function colRef(path){ return { path,
   onSnapshot(next){ const L={path,next}; LST.add(L); setTimeout(()=>emitir(L),0); return ()=>LST.delete(L); },
   add:async d=>{ const r=await escribir("add",path,d); return docRef(path+"/"+r.id); },
@@ -1280,13 +1297,19 @@ MV.registrar("precios", {
     suscribir();
     const u=ctx.usuario;
     startSession({id:u.id, nombre:u.nombre, rol:ctx.rol, cargo:u.cargo, inicio:u.inicio, coanfitrion:false});
-    const d=await api("cargar");          // si falla, el cascarón muestra «Intentar de nuevo»
-    S.ready=true; aplicar(d); aplicarParams(ctx.params); visible=true; rerender(); arrancarRefresco();
+    // Lo último guardado en el dispositivo se muestra al instante; el cascarón actualiza en segundo plano.
+    // Si no hay nada guardado y falla, el cascarón muestra «Intentar de nuevo».
+    let primera=true;
+    await ctx.cargar("precios.cargar", d=>{
+      if(MODEL!==el) return;
+      if(!primera){ aplicar(d); return; }
+      primera=false; S.ready=true; aplicar(d); aplicarParams(ctx.params); visible=true; rerender(); arrancarRefresco();
+    });
   },
   mostrar(ctx){
     CTX=ctx; visible=true;
     if(ctx.params&&Object.keys(ctx.params).length){ aplicarParams(ctx.params); rerender(); }
-    refrescar(); arrancarRefresco();
+    arrancarRefresco();                    // el cascarón actualiza en segundo plano al volver
   },
   ocultar(){ visible=false; clearInterval(tRefresco); cerrarMapa(); if(S.chat.open){ S.chat.open=false; renderChat(true); } }
 });
