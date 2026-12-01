@@ -33,7 +33,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '2.0.3';              // súbala junto con VERSION en sw.js cada vez que publique cambios
+  const VERSION = '2.0.4';              // súbala junto con VERSION en sw.js cada vez que publique cambios
   const API_URL = String(window.API_URL || '').trim();
   const DEMO = !API_URL;
   const K = { ses: 'mv_sesion', mod: 'mv_modulo', tema: 'mv_tema', tip: 'mv_tip_instalar' };
@@ -47,6 +47,8 @@
 
   /* ===================== Íconos ===================== */
   const I = {
+    cerrar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    resumen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
     mapa: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>',
     proyectos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3.5" width="16" height="17" rx="2.5"/><path d="M8.5 3.5V2.5h7v1M8 10l2 2 4-4M8 16h8"/></svg>',
     precios: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12.6V4a1 1 0 0 1 1-1h8.6a1 1 0 0 1 .7.3l7.4 7.4a1 1 0 0 1 0 1.4l-8.6 8.6a1 1 0 0 1-1.4 0L3.3 13.3a1 1 0 0 1-.3-.7z"/><circle cx="8" cy="8" r="1.6"/></svg>',
@@ -334,6 +336,7 @@
     giro();
     abrir(modDesdeHash() || store.get(K.mod) || mods[0].id);
     sugerirInstalar();
+    if (params.resumen) verResumen(params.resumen); else setTimeout(buscarResumen, 1500);   // chat Mapa: resumen del sábado
   }
 
   /** ⟳ y deslizar hacia abajo: recarga la página = todo completo desde el servidor. */
@@ -374,7 +377,7 @@
     const q = p && Object.keys(p).length ? '?' + new URLSearchParams(p).toString() : '';
     if (location.hash === '#' + id + q) abrir(id); else location.hash = id + q;
   }
-  window.addEventListener('hashchange', () => { if (S) { const id = modDesdeHash(); if (id) abrir(id); } });
+  window.addEventListener('hashchange', () => { if (S) { const id = modDesdeHash(); if (id) abrir(id); if (id && params.resumen) verResumen(params.resumen); } });
 
   async function abrir(id) {
     const mods = misModulos();
@@ -455,6 +458,7 @@
     menu.innerHTML = `<div class="mv-menu-h"><span class="mv-yo">${esc(iniciales(u.nombre))}</span><div><b>${esc(u.nombre)}</b><small>${esc(u.cargo || u.id)}</small></div></div>
       <div class="mv-roles">${roles}</div>
       <button class="mv-mi" id="mvTema" role="switch" aria-checked="${dark}">${I.luna}<span>Modo oscuro</span><span class="mv-sw ${dark ? 'on' : ''}" aria-hidden="true"></span></button>
+      ${tieneResumen() ? `<button class="mv-mi" id="mvRes">${I.resumen}<span>Mis resúmenes</span></button>` : ''}
       ${instalada() ? '' : `<button class="mv-mi" id="mvInst">${I.instalar}<span>Instalar en el celular</span></button>`}
       <button class="mv-mi" id="mvAct">${I.actualizar}<span>Buscar actualizaciones</span></button>
       <button class="mv-mi peligro" id="mvSal">${I.salir}<span>Cerrar sesión</span></button>
@@ -464,6 +468,7 @@
     $('#mvTema').onclick = () => { cambiarTema(); abrirMenu(); };
     if ($('#mvInst')) $('#mvInst').onclick = () => { cerrarMenu(); instalar(); };
     $('#mvAct').onclick = actualizarApp;
+    if ($('#mvRes')) $('#mvRes').onclick = () => { cerrarMenu(); misResumenes(); };
     $('#mvSal').onclick = () => { cerrarMenu(); cerrarSesion(); };
     document.addEventListener('keydown', escMenu);
     $('#mvTema').focus();
@@ -516,6 +521,72 @@
     }, 2500);
   }
 
+
+  /* ===================== Resúmenes del sábado (chat Mapa · servidor: Reporte.gs) ===================== */
+  // Cada sábado el servidor deja el resumen de cada asesor (y el del equipo para gerencia). Al abrir la app, si hay uno sin ver,
+  // baja una tarjeta desde arriba; «Ver completo» lo abre a pantalla completa. «Mis resúmenes» (menú) muestra los anteriores.
+  function tieneResumen() { return !!(S && S.usuario && S.usuario.roles && S.usuario.roles.proyectos) && !DEMO; }
+  async function buscarResumen() {
+    if (!tieneResumen() || document.getElementById('mvResCard')) return;
+    try { const d = await api('proyectos.cargarResumen', {}); if (d && d.pendiente && S) tarjetaResumen(d.pendiente); } catch (e) {}
+  }
+  function marcarVisto(id) { api('proyectos.verResumen', { id: id }).catch(() => {}); }
+  function tarjetaResumen(r) {
+    const c = r.cifras || {}, k = [['Facturado', c.f], ['Cartera al día', c.d], ['Proyectos actualizados', c.u]].filter(x => x[1]);
+    const el = document.createElement('div'); el.className = 'mv-res-card'; el.id = 'mvResCard'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Su resumen');
+    el.innerHTML = `<div class="mv-res-et">${I.resumen}<span>Su resumen ${r.tipo === 'mes' ? 'del mes' : 'de la semana'}</span></div>
+      <b class="mv-res-tit">${esc(r.titulo)}</b><p>${esc(r.frase)}</p>
+      ${k.length ? `<div class="mv-res-k">${k.map(x => `<div><small>${esc(x[0])}</small><b>${esc(x[1])}</b></div>`).join('')}</div>` : ''}
+      <div class="mv-res-acc"><button class="mv-btn" data-no>Más tarde</button><button class="mv-btn primario" data-si>Ver completo</button></div>`;
+    document.body.appendChild(el);
+    requestAnimationFrame(() => el.classList.add('abierta'));
+    const quitar = () => { el.classList.remove('abierta'); setTimeout(() => el.remove(), 250); marcarVisto(r.id); };
+    el.querySelector('[data-no]').onclick = quitar;
+    el.querySelector('[data-si]').onclick = () => { quitar(); verResumen(r.id, r); };
+  }
+  function capaResumen(titulo) {
+    cerrarResumen();
+    const c = document.createElement('div'); c.className = 'mv-res-capa'; c.id = 'mvResCapa'; c.setAttribute('role', 'dialog'); c.setAttribute('aria-label', titulo);
+    c.innerHTML = `<div class="mv-res-bar"><button class="mv-ib" data-cerrar aria-label="Cerrar">${I.cerrar}</button><b>${esc(titulo)}</b></div><div class="mv-res-cuerpo"><div class="mv-pronto"><span class="mv-giro" style="width:28px;height:28px;color:var(--accent)"></span></div></div>`;
+    document.body.appendChild(c);
+    c.querySelector('[data-cerrar]').onclick = cerrarResumen;
+    document.addEventListener('keydown', escResumen);
+    return c.querySelector('.mv-res-cuerpo');
+  }
+  function escResumen(e) { if (e.key === 'Escape') cerrarResumen(); }
+  function cerrarResumen() { const c = document.getElementById('mvResCapa'); if (c) c.remove(); document.removeEventListener('keydown', escResumen); }
+  async function verResumen(id, r) {
+    if (location.hash.indexOf('resumen=') >= 0) history.replaceState(null, '', '#' + (actual || 'proyectos'));
+    const cuerpo = capaResumen((r && r.titulo) || 'Resumen');
+    try {
+      if (!r || !r.html) r = (await api('proyectos.cargarResumen', { id: id })).resumen;
+      if (!document.getElementById('mvResCapa')) return;
+      document.querySelector('#mvResCapa .mv-res-bar b').textContent = r.titulo;
+      const f = document.createElement('iframe'); f.className = 'mv-res-html'; f.title = r.titulo;
+      f.srcdoc = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}</style>' + r.html;
+      f.onload = () => {   // los enlaces del resumen («Ponerme al día», «Ver su resumen») se abren dentro de la app
+        try { f.contentDocument.addEventListener('click', e => {
+          const a = e.target.closest && e.target.closest('a[href]'); if (!a) return;
+          const h = a.getAttribute('href'), i = h.indexOf('#'); if (i < 0) return;
+          e.preventDefault(); const [mod, q] = h.slice(i + 1).split('?'), p = Object.fromEntries(new URLSearchParams(q || ''));
+          if (p.resumen) verResumen(p.resumen); else { cerrarResumen(); irA(mod, p); }
+        }); } catch (e) {}
+      };
+      cuerpo.innerHTML = ''; cuerpo.appendChild(f);
+      if (!r.leido) marcarVisto(r.id);
+    } catch (e) { cuerpo.innerHTML = `<div class="mv-pronto"><h2>No se pudo abrir el resumen</h2><p>${esc(e.message || 'Revise su conexión.')}</p></div>`; }
+  }
+  async function misResumenes() {
+    const cuerpo = capaResumen('Mis resúmenes');
+    try {
+      const d = await api('proyectos.cargarResumen', {}), l = (d && d.lista) || [];
+      if (!document.getElementById('mvResCapa')) return;
+      cuerpo.innerHTML = l.length ? `<div class="mv-res-lista">${l.map(r => `<button class="mv-res-it" data-id="${esc(r.id)}"><span><b>${esc(r.titulo)}</b><small>${esc(r.frase)}</small></span><em>${esc(String(r.generado).slice(0, 10))}${r.leido ? '' : ' · nuevo'}</em></button>`).join('')}</div>`
+        : `<div class="mv-pronto"><div class="ic">${I.resumen}</div><h2>Todavía no hay resúmenes</h2><p>Cada sábado en la mañana le llega uno: cómo va su mes, con lo facturado en SAP y su cartera.</p></div>`;
+      cuerpo.querySelectorAll('[data-id]').forEach(b => { b.onclick = () => verResumen(b.dataset.id); });
+    } catch (e) { cuerpo.innerHTML = `<div class="mv-pronto"><h2>No se pudieron cargar</h2><p>${esc(e.message || 'Revise su conexión.')}</p></div>`; }
+  }
+
   /* ===================== Arranque ===================== */
   function render() { cerrarMenu(); if (!S) vistaLogin(); else vistaApp(); }
 
@@ -539,7 +610,9 @@
     },
     usuario: () => (S ? S.usuario : null), tema: temaActual,
     /** Hay envíos pendientes en la cola (para que un módulo no se recargue encima). */
-    pendientes: () => COLA.length + (enviando ? 1 : 0)
+    pendientes: () => COLA.length + (enviando ? 1 : 0),
+    /** Abre un resumen del sábado a pantalla completa (chat Mapa). */
+    verResumen: id => verResumen(id)
   };
 
   render();
