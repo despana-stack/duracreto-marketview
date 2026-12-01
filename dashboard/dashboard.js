@@ -1,5 +1,5 @@
 /* Duracreto MarketView — módulo «Dashboard» (chat Dashboard).
- * Puente temporal: mientras no esté conectado a SAP, los datos vienen de la plantilla de IT a través del servidor
+ * Facturado directo de SAP, perspectivas de Proyectos de MarketView y metas del Forecast Comercial, a través del servidor
  * (dashboard.cargar / dashboard.refrescar → apps-script/Dashboard.gs), que filtra según el perfil.
  * Gráficos con Chart.js 4.4.1 (cdnjs, se carga al montar). Estilos en dashboard.css con prefijo .dash-.
  * En el navegador solo se guardan el periodo, la vista y la unidad elegidos; nunca los datos.
@@ -80,7 +80,7 @@
     if (est.vista === 'V') { const u = uVol(); return (u && u.asesores) || []; }
     return D().asesores || [];
   }
-  /** Clase de color según el estatus de IT; si no viene, se calcula con los umbrales (cumplimiento ÷ avance esperado). */
+  /** Clase de color según el estatus que calcula el servidor; si no viene, se calcula con los umbrales (cumplimiento ÷ avance esperado). */
   function claseEstatus(o, avance) {
     const t = String((o && o.estatus) || '').toLowerCase();
     if (t.indexOf('en ritmo') >= 0) return 'ok';
@@ -227,6 +227,17 @@
       <p>${esc(msg || 'El Dashboard es solo para dirección y gerencia.')}</p>
       <p class="dash-nota">Si cree que debería verlo, escriba a Diego España.</p></div></div>`;
   }
+  /** Veredicto NO-GO: los datos no pasaron la validación; el servidor no manda ninguna cifra y aquí se dice qué hay que corregir. */
+  function pantallaNoGo(d) {
+    destruirGraficos();
+    const lista = (d.calidad || []).map(c => `<li><b>${esc(c.validacion || '')}</b>${c.detalle ? `<span>${esc(c.detalle)}</span>` : ''}</li>`).join('');
+    raiz.innerHTML = `<div class="dash-raiz"><div class="mv-card dash-vacio dash-nogo">
+      <div class="dash-vacio-ic bad">${IC.alerta}</div><h2>El Dashboard no se puede mostrar ahora</h2>
+      <p>${esc(d.motivo || 'Los datos no pasaron la validación de calidad.')}</p>
+      ${lista ? `<ul class="dash-nogo-l">${lista}</ul>` : ''}
+      <p class="dash-nota">No se muestra ninguna cifra hasta que los datos pasen la validación. Intente de nuevo en unos minutos.</p>
+      <button class="mv-btn primario" type="button" data-acc="reintentar">Reintentar</button></div></div>`;
+  }
   function pantallaError(e) {
     destruirGraficos();
     const demo = C.demo ? '<p class="dash-nota">Modo de prueba: el Dashboard necesita el servidor (falta la dirección en config.js).</p>' : '';
@@ -253,7 +264,7 @@
       P = paquete;
       prepararEstado();
       pintar();
-      if (forzar) C.aviso(P.fuente.origen === 'respaldo' ? 'La plantilla de IT no respondió: se muestra la copia guardada.' : 'Dashboard actualizado con la plantilla de IT.', P.fuente.origen === 'respaldo' ? 'error' : undefined);
+      if (forzar) C.aviso(P.fuente.origen === 'respaldo' ? 'No se pudo actualizar desde SAP: se muestra la copia guardada.' : 'Dashboard actualizado desde SAP.', P.fuente.origen === 'respaldo' ? 'error' : undefined);
     } catch (e) {
       if (gen !== generacion || !raiz) return;
       if (habia) {                                  // falló «Actualizar»: se conserva lo que ya se veía
@@ -265,6 +276,7 @@
   }
 
   function prepararEstado() {
+    if (D().nogo) return;
     const ps = (D().periodos || [{ clave: 'nov' }, { clave: 'dic' }, { clave: 's4' }]).map(p => p.clave);
     if (!est.periodo || ps.indexOf(est.periodo) < 0) {
       const g = lsGet(K.periodo);
@@ -282,6 +294,7 @@
 
   /* ===================== Dibujo completo ===================== */
   function pintar() {
+    if (D().nogo) { pantallaNoGo(D()); return; }
     const scroll = raiz.scrollTop;
     destruirGraficos();
     const d = D();
@@ -289,7 +302,7 @@
       ${seccionKpis()}${seccionVeredicto()}${seccionUnidades()}${seccionZonas()}
       <div class="dash-dos">${seccionRanking()}${seccionTendencia()}</div>
       ${seccionProyectos()}${seccionPlantas()}${seccionNotas()}
-      <p class="dash-pie">Fuente temporal: plantilla de IT (Netlify). El Dashboard final se conectará a SAP.</p>
+      <p class="dash-pie">Facturado: SAP (directo) · Perspectivas: Proyectos de MarketView · Metas: Forecast Comercial</p>
     </div><div class="dash-panel" hidden></div></div>`;
     pintarProyectos();
     dibujarGraficos();
@@ -309,13 +322,13 @@
     const atraso = diasDesde(m.corte_facturado);
     let corte;
     if (f.origen === 'respaldo')                    // la copia guardada tiene prioridad sobre cualquier otro aviso
-      corte = `<span class="dash-corte aviso" title="${esc(f.aviso || '')} ${esc(fechas)}">${IC.alerta}Copia guardada del ${esc(fecha(f.leido, 'corta'))} — la plantilla de IT no respondió</span>`;
+      corte = `<span class="dash-corte aviso" title="${esc(f.aviso || '')} ${esc(fechas)}">${IC.alerta}Copia guardada del ${esc(fecha(f.leido, 'corta'))} — no se pudo actualizar desde SAP o Proyectos</span>`;
     else if (atraso > 3)
-      corte = `<span class="dash-corte aviso" title="${esc(fechas)}">${IC.alerta}<span>Datos de IT sin actualizar desde hace ${atraso} días <small>(${esc(fechas.replace('Facturado', 'facturado').replace('Perspectivas', 'perspectivas'))})</small></span></span>`;
+      corte = `<span class="dash-corte aviso" title="${esc(fechas)}">${IC.alerta}<span>Facturación sin actualizar desde hace ${atraso} días <small>(${esc(fechas.replace('Facturado', 'facturado').replace('Perspectivas', 'perspectivas'))})</small></span></span>`;
     else
-      corte = `<span class="dash-corte" title="Leído ${esc(f.leido || '')} (${esc(f.origen || '')})">${IC.reloj}${esc(fechas)}</span>`;
-    const lectura = f.origen !== 'respaldo' && f.aviso   // no se pudo leer el Forecast o el cuadro: se muestran los valores de IT
-      ? `<span class="dash-corte aviso" title="${esc(f.aviso)}">${IC.alerta}Metas o perspectivas con datos de IT: no se pudo leer un archivo</span>` : '';
+      corte = `<span class="dash-corte" title="${esc(m.ultimaConsultaSAP ? 'Última consulta a SAP: ' + String(m.ultimaConsultaSAP).slice(0, 16).replace('T', ' ') + ' · ' : '')}Leído ${esc(f.leido || '')} (${esc(f.origen || '')})">${IC.reloj}${esc(fechas)}</span>`;
+    const lectura = f.origen !== 'respaldo' && f.aviso   // no se pudo leer el Forecast o la lista de precios: se usan valores de respaldo
+      ? `<span class="dash-corte aviso" title="${esc(f.aviso)}">${IC.alerta}Metas o precios de respaldo: no se pudo leer una fuente</span>` : '';
     const puede = C.rol === 'editor' && !(C.usuario && C.usuario.soloLectura);
     const unid = est.vista === 'V' ? `<div class="dash-unids" role="group" aria-label="Unidad de negocio">${unidadesVol().map(u =>
       `<button type="button" class="dash-chip" data-acc="unidad" data-v="${esc(u.nombre)}" aria-pressed="${u.nombre === est.unidad}">${esc(u.nombre)} <small>${esc(u.um)}</small></button>`).join('')}</div>` : '';
@@ -323,7 +336,7 @@
       ${seg('periodo', ps.map(p => ({ v: p.clave, n: CORTO[p.clave] || p.nombre, t: p.nombre })), est.periodo)}
       ${unidadesVol().length ? seg('vista', [{ v: 'L', n: 'Lempiras' }, { v: 'V', n: 'Volumen' }], est.vista) : ''}
       ${corte}${lectura}
-      ${puede ? `<button type="button" class="mv-btn dash-act" data-acc="actualizar" title="Volver a leer la plantilla de IT ahora">${IC.actualizar}<span>Actualizar</span></button>` : ''}
+      ${puede ? `<button type="button" class="mv-btn dash-act" data-acc="actualizar" title="Volver a leer SAP y Proyectos ahora">${IC.actualizar}<span>Actualizar</span></button>` : ''}
     </div>${unid}`;
   }
 
@@ -353,7 +366,7 @@
     if (v.informativos) partes.push(nf(v.informativos) + ' informativos');
     if (v.aprobados) partes.push(nf(v.aprobados) + ' aprobados');
     return `<div class="dash-franja ${malo ? 'bad' : 'warn'}" role="note">${IC.alerta}
-      <span><b>Revisión de IT: ${esc(v.texto || (v.go ? 'GO' : 'NO GO'))}</b> · ${partes.join(' · ')}</span>
+      <span><b>Validación de datos: ${esc(v.texto || (v.go ? 'GO' : 'NO GO'))}</b> · ${partes.join(' · ')}</span>
       <button type="button" data-acc="notas">Ver notas</button></div>`;
   }
 
@@ -409,7 +422,7 @@
   function seccionZonas() {
     const zs = D().zonas || [];
     if (!zs.length) return '';
-    const nota = est.vista === 'V' ? '<small>en lempiras (la plantilla no trae volumen por zona)</small>' : '';
+    const nota = est.vista === 'V' ? '<small>en lempiras (no hay volumen por zona)</small>' : '';
     return `<section class="dash-sec-plana"><h2>Zonas ${nota}</h2><div class="dash-zonas">${zs.map(z => {
       const t = z[est.periodo] || {}, av = (D().totales[est.periodo] || {}).avance;
       return `<div class="mv-card dash-zona"><div class="dash-zona-t"><b>${esc(z.nombre)}</b><small>${num(z.n_asesores) ? z.n_asesores + ' asesores' : ''}</small></div>
@@ -535,7 +548,7 @@
     if (!ps.length) return '';
     return `<section class="mv-card dash-sec"><h2>Plantas <small>facturado de ${esc(CORTO[est.periodo] || est.periodo)}</small></h2>
       <div class="dash-lienzo" style="height:${Math.max(200, ps.length * 32 + 30)}px"><canvas data-graf="plantas" role="img" aria-label="Facturado por planta"></canvas></div>
-      <p class="dash-nota">La plantilla de IT no trae volumen por planta; solo lempiras.</p></section>`;
+      <p class="dash-nota">La facturación por planta se muestra solo en lempiras.</p></section>`;
   }
 
   function seccionNotas() {
@@ -544,13 +557,14 @@
     const m = d.meta || {};
     const archivos = [m.archivo_forecast, m.archivo_perspectivas].concat(m.archivos_facturado || []).filter(Boolean);
     return `<details class="mv-card dash-notas"><summary><h2>Notas de los datos <small>${cal.length} revisiones de calidad · ${sup.length} supuestos</small></h2></summary>
-      ${cal.length ? `<h3>Revisión de calidad (IT)</h3><ul class="dash-cal">${cal.map(c => `<li>
+      ${cal.length ? `<h3>Revisión de calidad de los datos</h3><ul class="dash-cal">${cal.map(c => `<li>
         <span class="dash-badge ${sev(c.severidad)}">${esc(c.severidad || 'INFO')}</span><small>${esc(c.fuente || '')}${num(c.registros) ? ' · ' + nf(c.registros) + ' registros' : ''}${num(c.impacto) ? ' · ' + fmtLc(c.impacto) : ''}</small>
         <b>${esc(c.validacion || '')}</b>${c.detalle ? `<p>${esc(c.detalle)}</p>` : ''}</li>`).join('')}</ul>` : ''}
       ${sup.length ? `<h3>Supuestos</h3><ul class="dash-sup">${sup.map(s => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
-      ${m.generado ? `<p class="dash-nota">Plantilla generada por IT el ${esc(fecha(m.generado, true))}.</p>` : ''}
+      ${m.ultimaConsultaSAP ? `<p class="dash-nota">Última consulta a SAP: ${esc(fecha(String(m.ultimaConsultaSAP).slice(0, 16).replace('T', ' '), true))} (Honduras).</p>` : ''}
+      ${m.generado ? `<p class="dash-nota">Paquete de datos generado el ${esc(fecha(m.generado, true))}.</p>` : ''}
       ${archivos.length ? `<p class="dash-nota">Archivos de origen: ${archivos.map(esc).join(' · ')}.</p>` : ''}
-      <p class="dash-nota"><b>Fuente temporal: plantilla de IT (Netlify). El Dashboard final se conectará a SAP.</b></p></details>`;
+      <p class="dash-nota"><b>Facturado: SAP (directo) · Perspectivas: Proyectos de MarketView · Metas: Forecast Comercial</b></p></details>`;
   }
 
   /* ---------- Panel de un asesor ---------- */
@@ -647,7 +661,7 @@ function compat(ctx) {
       el.addEventListener('input', alEscribir);
       window.addEventListener('mv:tema', alTema);
       // Lo último guardado en el dispositivo se muestra al instante; el cascarón actualiza en segundo plano.
-      // «Actualizar» (dashboard.refrescar, desde la plantilla de IT) sigue esperando al servidor.
+      // «Actualizar» (dashboard.refrescar, vuelve a leer SAP y Proyectos) sigue esperando al servidor.
       const gen = generacion;
       let primera = true, ultimo = null;
       esqueleto();

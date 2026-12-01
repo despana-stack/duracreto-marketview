@@ -252,3 +252,11 @@
 /* Enlace al proyecto en MarketView */
 .dash-abrir{display:inline-flex;align-items:center;gap:3px;margin-top:3px;padding:0;border:0;background:none;color:var(--accent-ink);font-size:11.5px;font-weight:600;text-decoration:underline;text-underline-offset:2px;cursor:pointer;flex-basis:100%;justify-content:flex-start}
 .dash-abrir:hover{color:var(--fg)}
+
+/* Veredicto NO-GO */
+.dash-nogo{max-width:560px}
+.dash-nogo-l{list-style:none;margin:0 0 14px;padding:0;text-align:left;border:1px solid var(--line);border-radius:10px;background:var(--surface2)}
+.dash-nogo-l li{padding:10px 12px;border-top:1px solid var(--line);font-size:13px}
+.dash-nogo-l li:first-child{border-top:0}
+.dash-nogo-l li b{display:block}
+.dash-nogo-l li span{display:block;color:var(--muted);font-size:12.5px;margin-top:3px}
