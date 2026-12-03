@@ -1,13 +1,15 @@
 // Duracreto MarketView — service worker. Permite instalar la app y abrirla rápido. Nunca guarda datos del servidor
 // (los datos guardados en el dispositivo los maneja core.js en IndexedDB, por usuario, y se borran al cerrar sesión).
 // Al publicar cambios en archivos de la app, sube VERSION en core.js y aquí (deben coincidir).
-const VERSION = '2.0.4';
+const VERSION = '2.1.0';
 const CACHE = 'marketview-' + VERSION;
 const APP = ['./', 'index.html', 'core.css', 'core.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png', 'icons/logo-claro.png', 'icons/logo-oscuro.png',
   // Secciones: se guardan al instalar esta versión; se piden con ?v=VERSION y salen de aquí sin esperar a la red.
   'mapa/mapa.js', 'mapa/mapa.css', 'proyectos/proyectos.js', 'proyectos/proyectos.css',
-  'precios/precios.js', 'precios/precios.css', 'dashboard/dashboard.js', 'dashboard/dashboard.css'];
+  'precios/precios.js', 'precios/precios.css', 'dashboard/dashboard.js', 'dashboard/dashboard.css',
+  'ranking/ranking.js', 'ranking/ranking.css',
+  'ranking/v/1f30a.svg', 'ranking/v/1f3c1.svg', 'ranking/v/1f3c7.svg', 'ranking/v/1f3cd.svg', 'ranking/v/1f3ce.svg', 'ranking/v/1f406.svg', 'ranking/v/1f42c.svg', 'ranking/v/1f451.svg', 'ranking/v/1f496.svg', 'ranking/v/1f4a8.svg', 'ranking/v/1f525.svg', 'ranking/v/1f680.svg', 'ranking/v/1f697.svg', 'ranking/v/1f699.svg', 'ranking/v/1f69a.svg', 'ranking/v/1f6a4.svg', 'ranking/v/1f6f5.svg', 'ranking/v/1f6fb.svg', 'ranking/v/1f947.svg', 'ranking/v/1f948.svg', 'ranking/v/1f949.svg', 'ranking/v/1f984.svg', 'ranking/v/1f985.svg', 'ranking/v/1f988.svg', 'ranking/v/26f5.svg', 'ranking/v/2728.svg'];
 // Librerías y tipografías externas: se guardan la primera vez (no cambian). Los mapas base y la API nunca se guardan.
 const LIBRERIAS = /(^|\.)(cdnjs\.cloudflare\.com|unpkg\.com|cdn\.jsdelivr\.net|fonts\.googleapis\.com|fonts\.gstatic\.com)$/;
 

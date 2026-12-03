@@ -1,0 +1,198 @@
+/**
+ * DURACRETO · MarketView — RANKING (la carrera de los asesores)                 Archivo del chat Mapa. Servidor: apps-script/Ranking.gs
+ *
+ * Cada asesor avanza según el % de SU meta del mes en Lempiras (facturado SAP ÷ meta): todos compiten parejo aunque las metas sean distintas.
+ * Filtro «Contado»: % de lo facturado que es de contado (solo cuando SAP manda la condición de pago). Podio de los tres primeros.
+ * Cada asesor elige su vehículo tocando su carril (el editor puede cambiar el de cualquiera).
+ * Un asesor ve el % de todos y los Lempiras solo suyos (el servidor no manda los de los demás).
+ * Íconos: Twemoji (CC BY 4.0), copiados en ranking/v/ para que funcionen sin conexión.
+ */
+(function () {
+  'use strict';
+  const V = {   // vehículos: imagen (Twemoji), voltear para que mire a la derecha, estela y terreno del carril
+    motollamas: { n: 'Moto con llamas', i: '1f3cd', f: 1, e: 'fuego', t: 'pista' },
+    pickup:     { n: 'Pickup tipo Hilux', i: '1f6fb', f: 1, e: 'polvo', t: 'tierra' },
+    lancha:     { n: 'Lancha', i: '1f6a4', f: 1, e: 'agua', t: 'agua' },
+    turismo:    { n: 'Carro turismo', i: '1f697', f: 1, e: 'viento', t: 'pista' },
+    velero:     { n: 'Velero', i: '26f5', f: 0, e: 'agua', t: 'agua' },
+    monstruo:   { n: 'Camión monstruo', i: '1f699', f: 1, e: 'polvo', t: 'tierra', c: 'monstruo' },
+    jaguar:     { n: 'Jaguar', i: '1f406', f: 1, e: 'polvo', t: 'selva' },
+    harley:     { n: 'Harley-Davidson', i: '1f3cd', f: 1, e: 'viento', t: 'pista', c: 'harley' },
+    pegaso:     { n: 'Unicornio / Pegaso', i: '1f984', f: 1, e: 'brillo', t: 'cielo' },
+    f1:         { n: 'Fórmula 1', i: '1f3ce', f: 1, e: 'fuego', t: 'pista' },
+    deportiva:  { n: 'Deportivo rosa', i: '1f3ce', f: 1, e: 'brillo', t: 'pista', c: 'rosa', b: '1f496' },
+    caballo:    { n: 'Caballo de carreras', i: '1f3c7', f: 1, e: 'polvo', t: 'tierra' },
+    cohete:     { n: 'Cohete', i: '1f680', f: 0, e: 'fuego', t: 'cielo', c: 'cohete' },
+    tiburon:    { n: 'Tiburón', i: '1f988', f: 1, e: 'agua', t: 'agua' },
+    aguila:     { n: 'Águila', i: '1f985', f: 1, e: 'viento', t: 'cielo' },
+    delfin:     { n: 'Delfín', i: '1f42c', f: 1, e: 'agua', t: 'agua' },
+    scooter:    { n: 'Scooter', i: '1f6f5', f: 1, e: 'viento', t: 'pista' },
+    camion:     { n: 'Camión', i: '1f69a', f: 1, e: 'polvo', t: 'tierra' }
+  };
+  const ESTELA = { fuego: '1f525', agua: '1f30a', brillo: '2728', viento: '1f4a8', polvo: '1f4a8' };
+  const MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const img = c => 'ranking/v/' + c + '.svg';
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const L = v => { v = Number(v) || 0; return Math.abs(v) >= 1e6 ? 'L ' + (v / 1e6).toFixed(2) + ' M' : 'L ' + Math.round(v / 1e3).toLocaleString('en-US') + ' mil'; };
+  const corto = n => { const t = String(n).split(/\s+/); return t.length > 1 ? t[0] + ' ' + t[t.length - 1].charAt(0) + '.' : n; };
+  const ini = n => String(n).split(/\s+/).filter(Boolean).map(x => x[0]).slice(0, 2).join('').toUpperCase();
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  let raiz = null, C = null, D = null, filtro = 'meta', primera = true;
+
+  function compat(ctx) {
+    if (!ctx || ctx.cargar) return ctx;
+    ctx.cargar = (a, f) => ctx.api(a).then(d => { f(d, {}); return d; });
+    ctx.refrescar = () => ctx.api('ranking.cargar').then(d => aplicar(d, { fondo: true })).catch(() => {});
+    ctx.enviar = (a, args, o) => ctx.api(a, args).then(r => { o && o.alListo && o.alListo(r); return r; }, e => { ctx.aviso(e.message, 'error'); o && o.alFallar && o.alFallar(e); });
+    return ctx;
+  }
+
+  function valor(f) { return filtro === 'contado' ? (f.contado == null ? 0 : f.contado) : f.pct; }
+  function orden() { return D.filas.slice().sort((a, b) => (valor(b) - valor(a)) || a.n.localeCompare(b.n)); }
+
+  function aplicar(d, info) {
+    if (!d || d.sinCambios) return;
+    D = d;
+    if (filtro === 'contado' && !D.contado) filtro = 'meta';
+    if (!raiz.querySelector('.rk')) esqueleto();
+    pintar(!info || !info.fondo);
+  }
+
+  function esqueleto() {
+    raiz.innerHTML = `<div class="rk">
+      <header class="rk-cab"><div><span class="rk-eti">Carrera de <b data-mes></b></span><h2>¿Quién va adelante?</h2></div><div class="rk-dia" data-dia></div></header>
+      <div class="rk-filtros" role="tablist" aria-label="Medir por">
+        <button role="tab" data-f="meta">% de su meta</button>
+        <button role="tab" data-f="contado">Contado vs crédito</button>
+      </div>
+      <p class="rk-nota" data-nota></p>
+      <section class="rk-podio" aria-label="Podio" data-podio></section>
+      <section class="rk-pista" aria-label="Carrera" data-pista></section>
+      <p class="rk-pie" data-pie></p>
+    </div>`;
+    raiz.querySelector('.rk-filtros').onclick = e => {
+      const b = e.target.closest('[data-f]'); if (!b || b.disabled || b.dataset.f === filtro) return;
+      filtro = b.dataset.f; pintar(false);
+    };
+    raiz.querySelector('[data-pista]').onclick = e => { const c = e.target.closest('[data-n]'); if (c && c.dataset.elige) elegir(c.dataset.n); };
+  }
+
+  function pintar(desdeCero) {
+    const mes = Number(D.mes.slice(5, 7)) - 1, filas = orden(), q = s => raiz.querySelector(s);
+    q('[data-mes]').textContent = MES[mes];
+    const transcurridos = D.habiles - D.restantes;
+    q('[data-dia]').innerHTML = `<b>${D.esperado} %</b><small>del mes hábil<br>día ${Math.max(0, transcurridos)} de ${D.habiles}</small>`;
+    raiz.querySelectorAll('[data-f]').forEach(b => {
+      b.setAttribute('aria-selected', String(b.dataset.f === filtro));
+      if (b.dataset.f === 'contado') { b.disabled = !D.contado; b.title = D.contado ? '' : 'Pronto: falta que SAP envíe la condición de pago (contado o crédito)'; }
+    });
+    q('[data-nota]').innerHTML = filtro === 'meta'
+      ? 'Cada quien corre contra <b>su propia meta</b> del mes en Lempiras: la bandera a cuadros es el 100 %. La línea amarilla marca dónde se debería ir hoy.'
+      : 'Posición según el <b>% de lo facturado que es de contado</b>. Vender de contado es dinero en caja: también cuenta.';
+    // Podio
+    const p = filas.slice(0, 3), orden3 = [p[1], p[0], p[2]], med = ['1f948', '1f947', '1f949'], lug = [2, 1, 3];
+    q('[data-podio]').innerHTML = filas.length ? orden3.map((f, i) => f ? `<div class="rk-esc rk-l${lug[i]} ${f.yo ? 'yo' : ''}">
+        <div class="rk-av"><span>${esc(ini(f.n))}</span><img src="${img(med[i])}" alt="Lugar ${lug[i]}" class="rk-med"></div>
+        <b class="rk-pn">${esc(f.n)}</b><span class="rk-pp">${fmtV(f)}</span>${f.l != null && filtro === 'meta' ? `<small>${L(f.l)} de ${L(f.meta)}</small>` : ''}
+        <div class="rk-bloque"><span>${lug[i]}</span></div></div>` : '<div class="rk-esc vacio"></div>').join('') : '';
+    // Pista
+    const pista = q('[data-pista]');
+    if (!filas.length) { pista.innerHTML = '<div class="rk-vacio">Todavía no hay metas cargadas para este mes. En cuanto estén, empieza la carrera.</div>'; return; }
+    const tope = filtro === 'meta' ? Math.min(200, Math.max(100, ...filas.map(f => f.pct)) * 1.06 + 4) : 100;
+    const meta = filtro === 'meta' ? 100 / tope * 100 : null, ritmo = filtro === 'meta' ? Math.min(D.esperado, 100) / tope * 100 : null;
+    pista.style.setProperty('--meta', meta == null ? '-10%' : meta + '%');
+    pista.style.setProperty('--ritmo', ritmo == null ? '-10%' : ritmo + '%');
+    pista.classList.toggle('sin-meta', meta == null);
+    // FLIP: recordar dónde estaba cada carril
+    const antes = {}; pista.querySelectorAll('[data-n]').forEach(c => { antes[c.dataset.n] = c.getBoundingClientRect().top; });
+    const existentes = {}; pista.querySelectorAll('[data-n]').forEach(c => { existentes[c.dataset.n] = c; });
+    const puede = n => D.elegir === 'todos' || (D.elegir === 'yo' && D.filas.some(f => f.n === n && f.yo));
+    filas.forEach((f, i) => {
+      let c = existentes[f.n];
+      const v = V[f.veh] || V.turismo;
+      if (!c || c.dataset.veh !== f.veh) {
+        const nuevo = document.createElement('div');
+        nuevo.innerHTML = carril(f, v);
+        const el = nuevo.firstElementChild;
+        if (c) { el.querySelector('.rk-veh').style.left = c.querySelector('.rk-veh').style.left; c.replaceWith(el); } else el.querySelector('.rk-veh').style.left = '0%';
+        c = el;
+      }
+      c.className = 'rk-carril t-' + v.t + (f.yo ? ' yo' : '') + (i === 0 ? ' lider' : '');
+      if (puede(f.n)) { c.dataset.elige = '1'; c.title = 'Toque para elegir su vehículo'; } else { delete c.dataset.elige; c.removeAttribute('title'); }
+      c.querySelector('.rk-pos').textContent = i + 1;
+      c.querySelector('.rk-pct').textContent = fmtV(f);
+      const sub = c.querySelector('.rk-sub'); sub.textContent = f.l != null && filtro === 'meta' ? L(f.l) : String(f.z || '').replace(/^Zona /, '');
+      pista.appendChild(c);
+    });
+    Object.keys(existentes).forEach(n => { if (!filas.some(f => f.n === n)) existentes[n].remove(); });
+    // Animación de posiciones (carriles que suben o bajan) y de avance
+    if (!reduce.matches) pista.querySelectorAll('[data-n]').forEach(c => {
+      const t0 = antes[c.dataset.n]; if (t0 == null) return;
+      const dy = t0 - c.getBoundingClientRect().top; if (!dy) return;
+      c.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 650, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    });
+    const mover = () => filas.forEach((f, i) => {
+      const c = pista.querySelector(`[data-n="${CSS.escape(f.n)}"]`), x = Math.max(0, Math.min(valor(f), tope)) / tope * 100;
+      const veh = c.querySelector('.rk-veh');
+      veh.style.transitionDelay = (desdeCero && primera ? i * 90 : 0) + 'ms';
+      veh.style.left = `calc(${x}% - ${x / 100 * 56}px)`;
+      veh.classList.toggle('izq', x > 76);
+    });
+    if (desdeCero && primera) { requestAnimationFrame(() => requestAnimationFrame(mover)); primera = false; } else mover();
+    q('[data-pie]').innerHTML = `Facturado de SAP${D.corte ? ' al ' + esc(D.corte.slice(8, 10)) + ' de ' + MES[mes] : ''}, sin fletes. ${D.elegir ? 'Toque ' + (D.elegir === 'todos' ? 'un carril' : 'su carril') + ' para cambiar de vehículo. ' : ''}<span class="rk-cred">Íconos: Twemoji (CC BY 4.0)</span>`;
+  }
+
+  function fmtV(f) {
+    if (filtro === 'contado') return f.contado == null ? '—' : Math.round(f.contado) + ' % contado';
+    return (f.pct >= 10 ? Math.round(f.pct) : f.pct.toFixed(1)) + ' %';
+  }
+
+  function carril(f, v) {
+    const est = ESTELA[v.e];
+    return `<div class="rk-carril" data-n="${esc(f.n)}" data-veh="${esc(f.veh)}">
+      <div class="rk-pos"></div>
+      <div class="rk-nom"><b>${esc(corto(f.n))}</b>${f.yo ? '<em>Usted</em>' : ''}<small class="rk-sub"></small></div>
+      <div class="rk-via">
+        <div class="rk-ritmo" aria-hidden="true"></div><div class="rk-meta" aria-hidden="true"></div>
+        <div class="rk-veh ${v.c || ''}">
+          <span class="rk-estela e-${v.e}" aria-hidden="true"><img src="${img(est)}" alt=""><img src="${img(est)}" alt=""></span>
+          <span class="rk-cuerpo">${v.c === 'monstruo' ? '<i class="rk-rueda a"></i><i class="rk-rueda b"></i>' : ''}<img class="rk-img ${v.f ? 'voltear' : ''}" src="${img(v.i)}" alt="${esc(v.n)}">${v.b ? `<img class="rk-insignia" src="${img(v.b)}" alt="">` : ''}</span>
+          <img class="rk-corona" src="${img('1f451')}" alt="Va primero">
+          <b class="rk-pct"></b>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  /* Elegir vehículo: hoja de abajo con todos los vehículos */
+  function elegir(nombre) {
+    const f = D.filas.find(x => x.n === nombre); if (!f) return;
+    const capa = document.createElement('div'); capa.className = 'rk-hoja-capa';
+    capa.innerHTML = `<div class="rk-hoja" role="dialog" aria-label="Elegir vehículo"><div class="rk-hoja-h"><b>Elija su vehículo</b><span>${esc(f.n)}</span></div>
+      <div class="rk-grid">${(D.vehiculos || Object.keys(V)).filter(k => V[k]).map(k => `<button data-v="${k}" class="${k === f.veh ? 'sel' : ''} ${V[k].c || ''}"><img class="${V[k].f ? 'voltear' : ''}" src="${img(V[k].i)}" alt=""><span>${esc(V[k].n)}</span></button>`).join('')}</div>
+      <button class="mv-btn ancho" data-cerrar>Cerrar</button></div>`;
+    document.body.appendChild(capa);
+    const cerrar = () => capa.remove();
+    capa.onclick = e => {
+      if (e.target === capa || e.target.closest('[data-cerrar]')) return cerrar();
+      const b = e.target.closest('[data-v]'); if (!b) return;
+      const antes = f.veh; f.veh = b.dataset.v; cerrar(); pintar(false);
+      C.enviar('ranking.elegirVehiculo', Object.assign({ v: f.veh }, D.elegir === 'todos' ? { asesor: f.n } : {}), {
+        alListo: () => C.aviso('Listo: ahora corre en ' + V[f.veh].n.toLowerCase() + '.'),
+        alFallar: () => { f.veh = antes; pintar(false); }
+      });
+    };
+  }
+
+  MV.registrar('ranking', {
+    relleno: true,
+    async montar(el, ctx) {
+      raiz = el; C = compat(ctx); primera = true;
+      el.innerHTML = '<div class="mv-pronto"><span class="mv-giro" style="width:28px;height:28px;color:var(--accent)"></span></div>';
+      await C.cargar('ranking.cargar', aplicar);
+    },
+    mostrar(ctx) { C = compat(ctx) || C; },
+    desmontar() { raiz = null; D = null; }
+  });
+})();
