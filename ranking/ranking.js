@@ -5,7 +5,8 @@
  * Filtro «Contado»: % de lo facturado que es de contado (solo cuando SAP manda la condición de pago). Podio de los tres primeros.
  * Cada asesor elige su vehículo tocando su carril (el editor puede cambiar el de cualquiera).
  * Un asesor ve el % de todos y los Lempiras solo suyos (el servidor no manda los de los demás).
- * Íconos: Twemoji (CC BY 4.0), copiados en ranking/v/ para que funcionen sin conexión.
+ * Íconos: Twemoji (CC BY 4.0) y Noto Emoji (Apache 2.0) copiados en ranking/v/ para que funcionen sin conexión; pegaso.svg (sobre el caballo
+ * de Fluent Emoji, MIT) y jaguar.svg dibujados para MarketView.
  */
 (function () {
   'use strict';
@@ -16,10 +17,10 @@
     turismo:    { n: 'Carro turismo', i: '1f697', f: 1, e: 'viento', t: 'pista' },
     velero:     { n: 'Velero', i: '26f5', f: 0, e: 'agua', t: 'agua' },
     monstruo:   { n: 'Camión monstruo', i: '1f699', f: 1, e: 'polvo', t: 'tierra', c: 'monstruo' },
-    jaguar:     { n: 'Jaguar', i: '1f406', f: 1, e: 'polvo', t: 'selva' },
-    harley:     { n: 'Harley-Davidson', i: '1f3cd', f: 1, e: 'viento', t: 'pista', c: 'harley' },
-    pegaso:     { n: 'Unicornio / Pegaso', i: '1f984', f: 1, e: 'brillo', t: 'cielo' },
-    f1:         { n: 'Fórmula 1', i: '1f3ce', f: 1, e: 'fuego', t: 'pista' },
+    jaguar:     { n: 'Jaguar', i: 'jaguar', f: 0, e: 'polvo', t: 'selva' },
+    harley:     { n: 'Harley-Davidson', i: '1f3cd', f: 1, e: 'viento', t: 'ruta', c: 'harley' },
+    pegaso:     { n: 'Unicornio / Pegaso', i: 'pegaso', f: 1, e: 'brillo', t: 'cielo' },
+    f1:         { n: 'Fórmula 1', i: 'f1', f: 1, e: 'fuego', t: 'pista', c: 'formula' },
     deportiva:  { n: 'Deportivo rosa', i: '1f3ce', f: 1, e: 'brillo', t: 'pista', c: 'rosa', b: '1f496' },
     caballo:    { n: 'Caballo de carreras', i: '1f3c7', f: 1, e: 'polvo', t: 'tierra' },
     cohete:     { n: 'Cohete', i: '1f680', f: 0, e: 'fuego', t: 'cielo', c: 'cohete' },
@@ -38,7 +39,7 @@
   const ini = n => String(n).split(/\s+/).filter(Boolean).map(x => x[0]).slice(0, 2).join('').toUpperCase();
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-  let raiz = null, C = null, D = null, filtro = 'meta', primera = true;
+  let raiz = null, C = null, D = null, filtro = 'meta', primera = true, mesSel = null, mesHoy = null, pidiendo = 0;
 
   function compat(ctx) {
     if (!ctx || ctx.cargar) return ctx;
@@ -51,8 +52,9 @@
   function valor(f) { return filtro === 'contado' ? (f.contado == null ? 0 : f.contado) : f.pct; }
   function orden() { return D.filas.slice().sort((a, b) => (valor(b) - valor(a)) || a.n.localeCompare(b.n)); }
 
-  function aplicar(d, info) {
+  function aplicar(d, info, aMano) {
     if (!d || d.sinCambios) return;
+    if (!aMano) { mesHoy = d.mes; if (mesSel && mesSel !== d.mes) return; }   // la actualización de fondo es del mes en curso
     D = d;
     if (filtro === 'contado' && !D.contado) filtro = 'meta';
     if (!raiz.querySelector('.rk')) esqueleto();
@@ -61,7 +63,7 @@
 
   function esqueleto() {
     raiz.innerHTML = `<div class="rk">
-      <header class="rk-cab"><div><span class="rk-eti">Carrera de <b data-mes></b></span><h2>¿Quién va adelante?</h2></div><div class="rk-dia" data-dia></div></header>
+      <header class="rk-cab"><div><label class="rk-eti rk-mes">Carrera de <select data-mes-sel aria-label="Mes de la carrera"></select></label><h2>¿Quién va adelante?</h2></div><div class="rk-dia" data-dia></div></header>
       <div class="rk-filtros" role="tablist" aria-label="Medir por">
         <button role="tab" data-f="meta">% de su meta</button>
         <button role="tab" data-f="contado">Contado vs crédito</button>
@@ -75,14 +77,19 @@
       const b = e.target.closest('[data-f]'); if (!b || b.disabled || b.dataset.f === filtro) return;
       filtro = b.dataset.f; pintar(false);
     };
+    raiz.querySelector('[data-mes-sel]').onchange = e => cambiarMes(e.target.value);
     raiz.querySelector('[data-pista]').onclick = e => { const c = e.target.closest('[data-n]'); if (c && c.dataset.elige) elegir(c.dataset.n); };
   }
 
   function pintar(desdeCero) {
     const mes = Number(D.mes.slice(5, 7)) - 1, filas = orden(), q = s => raiz.querySelector(s);
-    q('[data-mes]').textContent = MES[mes];
-    const transcurridos = D.habiles - D.restantes;
-    q('[data-dia]').innerHTML = `<b>${D.esperado} %</b><small>del mes hábil<br>día ${Math.max(0, transcurridos)} de ${D.habiles}</small>`;
+    const sel = q('[data-mes-sel]'), ult = mesHoy || D.mes, ops = [];
+    for (let m = ult; m >= '2026-01'; m = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7) - 2, 1)).toISOString().slice(0, 7)) ops.push(m);
+    if (sel.options.length !== ops.length) sel.innerHTML = ops.map(m => `<option value="${m}">${MES[+m.slice(5, 7) - 1]}${m.slice(0, 4) !== ult.slice(0, 4) ? ' ' + m.slice(0, 4) : ''}</option>`).join('');
+    sel.value = D.mes;
+    raiz.querySelector('.rk').classList.toggle('pasado', D.mes !== ult);
+    const transcurridos = D.habiles - D.restantes, cerrado = D.esperado >= 100;
+    q('[data-dia]').innerHTML = cerrado ? `<b>🏁</b><small>mes cerrado<br>${D.habiles} días hábiles</small>` : `<b>${D.esperado} %</b><small>del mes hábil<br>día ${Math.max(0, transcurridos)} de ${D.habiles}</small>`;
     raiz.querySelectorAll('[data-f]').forEach(b => {
       b.setAttribute('aria-selected', String(b.dataset.f === filtro));
       if (b.dataset.f === 'contado') { b.disabled = !D.contado; b.title = D.contado ? '' : 'Pronto: falta que SAP envíe la condición de pago (contado o crédito)'; }
@@ -135,12 +142,25 @@
     const mover = () => filas.forEach((f, i) => {
       const c = pista.querySelector(`[data-n="${CSS.escape(f.n)}"]`), x = Math.max(0, Math.min(valor(f), tope)) / tope * 100;
       const veh = c.querySelector('.rk-veh');
-      veh.style.transitionDelay = (desdeCero && primera ? i * 90 : 0) + 'ms';
+      veh.style.transitionDelay = (primera ? i * 90 : 0) + 'ms';
       veh.style.left = `calc(${x}% - ${x / 100 * 56}px)`;
       veh.classList.toggle('izq', x > 76);
     });
-    if (desdeCero && primera) { requestAnimationFrame(() => requestAnimationFrame(mover)); primera = false; } else mover();
-    q('[data-pie]').innerHTML = `Facturado de SAP${D.corte ? ' al ' + esc(D.corte.slice(8, 10)) + ' de ' + MES[mes] : ''}, sin fletes. ${D.elegir ? 'Toque ' + (D.elegir === 'todos' ? 'un carril' : 'su carril') + ' para cambiar de vehículo. ' : ''}<span class="rk-cred">Íconos: Twemoji (CC BY 4.0)</span>`;
+    if (primera) { requestAnimationFrame(() => requestAnimationFrame(mover)); primera = false; } else mover();
+    q('[data-pie]').innerHTML = `Facturado de SAP${D.corte ? ' al ' + esc(D.corte.slice(8, 10)) + ' de ' + MES[mes] : ''}, sin fletes. ${D.elegir ? 'Toque ' + (D.elegir === 'todos' ? 'un carril' : 'su carril') + ' para cambiar de vehículo. ' : ''}<span class="rk-cred">Íconos: Twemoji (CC BY 4.0), Noto Emoji (Apache 2.0) y Fluent Emoji (MIT)</span>`;
+  }
+
+  async function cambiarMes(m) {
+    mesSel = m === mesHoy ? null : m;
+    const yo = ++pidiendo, pista = raiz.querySelector('[data-pista]');
+    pista.classList.add('cargando');
+    try {
+      const d = await C.api('ranking.cargar', { mes: m });
+      if (yo !== pidiendo || !raiz) return;
+      primera = true; pista.innerHTML = '';
+      aplicar(d, {}, true);
+    } catch (e) { C.aviso(e.message || 'No se pudo cargar ese mes.', 'error'); }
+    finally { if (yo === pidiendo && raiz) raiz.querySelector('[data-pista]').classList.remove('cargando'); }
   }
 
   function fmtV(f) {
@@ -193,6 +213,6 @@
       await C.cargar('ranking.cargar', aplicar);
     },
     mostrar(ctx) { C = compat(ctx) || C; },
-    desmontar() { raiz = null; D = null; }
+    desmontar() { raiz = null; D = null; mesSel = null; }
   });
 })();

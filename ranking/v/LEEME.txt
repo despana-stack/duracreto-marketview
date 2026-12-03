@@ -1,2 +1,5 @@
 Íconos de Twemoji (https://github.com/twitter/twemoji), © Twitter, Inc. y colaboradores, licencia CC BY 4.0
 (https://creativecommons.org/licenses/by/4.0/). Copiados sin cambios; el crédito aparece al pie del Ranking.
+Noto Emoji (https://github.com/googlefonts/noto-emoji), © Google, licencia Apache 2.0: f1.svg.
+pegaso.svg: basado en el caballo de Fluent Emoji (https://github.com/microsoft/fluentui-emoji), © Microsoft, licencia MIT, recoloreado y con cuerno y ala.
+jaguar.svg: dibujado para MarketView.
