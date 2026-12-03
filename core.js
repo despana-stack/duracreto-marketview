@@ -33,7 +33,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '2.1.1';              // súbala junto con VERSION en sw.js cada vez que publique cambios
+  const VERSION = '2.1.2';              // súbala junto con VERSION en sw.js cada vez que publique cambios
   const API_URL = String(window.API_URL || '').trim();
   const DEMO = !API_URL;
   const K = { ses: 'mv_sesion', mod: 'mv_modulo', tema: 'mv_tema', tip: 'mv_tip_instalar' };
@@ -534,9 +534,9 @@
   }
   function marcarVisto(id) { api('proyectos.verResumen', { id: id }).catch(() => {}); }
   function tarjetaResumen(r) {
-    const c = r.cifras || {}, k = [['Facturado', c.f], ['Cartera al día', c.d], ['Proyectos actualizados', c.u]].filter(x => x[1]);
+    const c = r.cifras || {}, k = [['Facturado', c.f], ['De su meta', c.m], ['Necesita por día', c.d]].filter(x => x[1] && x[1] !== '—');
     const el = document.createElement('div'); el.className = 'mv-res-card'; el.id = 'mvResCard'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Su resumen');
-    el.innerHTML = `<div class="mv-res-et">${I.resumen}<span>Su resumen ${r.tipo === 'mes' ? 'del mes' : 'de la semana'}</span></div>
+    el.innerHTML = `<div class="mv-res-et">${I.resumen}<span>${r.tipo === 'mes' ? 'Cierre del mes' : 'Su avance del mes'}</span></div>
       <b class="mv-res-tit">${esc(r.titulo)}</b><p>${esc(r.frase)}</p>
       ${k.length ? `<div class="mv-res-k">${k.map(x => `<div><small>${esc(x[0])}</small><b>${esc(x[1])}</b></div>`).join('')}</div>` : ''}
       <div class="mv-res-acc"><button class="mv-btn" data-no>Más tarde</button><button class="mv-btn primario" data-si>Ver completo</button></div>`;
@@ -584,7 +584,7 @@
       const d = await api('proyectos.cargarResumen', {}), l = (d && d.lista) || [];
       if (!document.getElementById('mvResCapa')) return;
       cuerpo.innerHTML = l.length ? `<div class="mv-res-lista">${l.map(r => `<button class="mv-res-it" data-id="${esc(r.id)}"><span><b>${esc(r.titulo)}</b><small>${esc(r.frase)}</small></span><em>${esc(String(r.generado).slice(0, 10))}${r.leido ? '' : ' · nuevo'}</em></button>`).join('')}</div>`
-        : `<div class="mv-pronto"><div class="ic">${I.resumen}</div><h2>Todavía no hay resúmenes</h2><p>Cada sábado en la mañana le llega uno: cómo va su mes, con lo facturado en SAP y su cartera.</p></div>`;
+        : `<div class="mv-pronto"><div class="ic">${I.resumen}</div><h2>Todavía no hay resúmenes</h2><p>Le llega uno los lunes y viernes, y el cierre de cada mes el día 3: cómo va contra su meta, con lo facturado en SAP.</p></div>`;
       cuerpo.querySelectorAll('[data-id]').forEach(b => { b.onclick = () => verResumen(b.dataset.id); });
     } catch (e) { cuerpo.innerHTML = `<div class="mv-pronto"><h2>No se pudieron cargar</h2><p>${esc(e.message || 'Revise su conexión.')}</p></div>`; }
   }
