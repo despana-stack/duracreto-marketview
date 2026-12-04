@@ -4,7 +4,8 @@
  * Cada asesor avanza según el % de SU meta del mes en Lempiras (facturado SAP ÷ meta): todos compiten parejo aunque las metas sean distintas.
  * Filtro «Contado»: % de lo facturado que es de contado (solo cuando SAP manda la condición de pago). Podio de los tres primeros.
  * Cada asesor elige su vehículo tocando su carril (el editor puede cambiar el de cualquiera).
- * Los asesores ven puntos (1,000 = su meta), nunca Lempiras (el servidor no los manda); editor y visualizador ven además los Lempiras.
+ * Todos ven solo puntos (1,000 = su meta) para poder compartir capturas. Editor y visualizador ven los Lempiras solo al pasar el mouse
+ * sobre el vehículo o el avatar del podio; a los asesores el servidor nunca se los manda.
  * Íconos: Twemoji (CC BY 4.0) y Noto Emoji (Apache 2.0) copiados en ranking/v/ para que funcionen sin conexión; pegaso.svg (sobre el caballo
  * de Fluent Emoji, MIT) y jaguar.svg dibujados para MarketView.
  */
@@ -100,8 +101,8 @@
     // Podio
     const p = filas.slice(0, 3), orden3 = [p[1], p[0], p[2]], med = ['1f948', '1f947', '1f949'], lug = [2, 1, 3];
     q('[data-podio]').innerHTML = filas.length ? orden3.map((f, i) => f ? `<div class="rk-esc rk-l${lug[i]} ${f.yo ? 'yo' : ''}">
-        <div class="rk-av"><span>${esc(ini(f.n))}</span><img src="${img(med[i])}" alt="Lugar ${lug[i]}" class="rk-med"></div>
-        <b class="rk-pn">${esc(f.n)}</b><span class="rk-pp">${fmtV(f)}</span>${f.l != null && filtro === 'meta' ? `<small>${L(f.l)} de ${L(f.meta)}</small>` : filtro === 'meta' ? '<small>de 1,000 pts</small>' : ''}
+        <div class="rk-av"${f.l != null ? ` data-l="${esc(L(f.l) + ' de ' + L(f.meta))}"` : ''}><span>${esc(ini(f.n))}</span><img src="${img(med[i])}" alt="Lugar ${lug[i]}" class="rk-med"></div>
+        <b class="rk-pn">${esc(f.n)}</b><span class="rk-pp">${fmtV(f)}</span>${filtro === 'meta' ? '<small>de 1,000 pts</small>' : ''}
         <div class="rk-bloque"><span>${lug[i]}</span></div></div>` : '<div class="rk-esc vacio"></div>').join('') : '';
     // Pista
     const pista = q('[data-pista]');
@@ -129,7 +130,8 @@
       if (puede(f.n)) { c.dataset.elige = '1'; c.title = 'Toque para elegir su vehículo'; } else { delete c.dataset.elige; c.removeAttribute('title'); }
       c.querySelector('.rk-pos').textContent = i + 1;
       c.querySelector('.rk-pct').textContent = fmtV(f);
-      const sub = c.querySelector('.rk-sub'); sub.textContent = f.l != null && filtro === 'meta' ? L(f.l) : String(f.z || '').replace(/^Zona /, '');
+      const sub = c.querySelector('.rk-sub'); sub.textContent = String(f.z || '').replace(/^Zona /, '');
+      const veh = c.querySelector('.rk-veh'); if (f.l != null) veh.dataset.l = L(f.l) + ' de ' + L(f.meta); else delete veh.dataset.l;   // solo gerencia, al pasar el mouse
       pista.appendChild(c);
     });
     Object.keys(existentes).forEach(n => { if (!filas.some(f => f.n === n)) existentes[n].remove(); });

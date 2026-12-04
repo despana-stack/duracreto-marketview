@@ -124,3 +124,9 @@
   .rk-pp{font-size:17px}.rk-l1 .rk-pp{font-size:22px}
 }
 @media (prefers-reduced-motion:reduce){.rk-cuerpo,.rk-estela img,.rk-rueda,.rk-esc{animation:none}.rk-veh{transition:none}}
+
+/* Lempiras al pasar el mouse (solo gerencia: el dato solo llega si el servidor lo manda) */
+.rk-veh[data-l],.rk-av[data-l]{cursor:help}
+.rk-carril:hover{z-index:4}
+.rk-veh[data-l]:hover::after,.rk-av[data-l]:hover::after{content:attr(data-l);position:absolute;left:50%;bottom:calc(100% - 2px);transform:translateX(-50%);background:var(--yellow);color:var(--ink);font-size:12px;font-weight:700;white-space:nowrap;border-radius:8px;padding:3px 8px;box-shadow:0 4px 14px rgba(0,0,0,.4);z-index:6;pointer-events:none}
+.rk-av[data-l]:hover::after{bottom:auto;top:calc(100% + 4px)}
