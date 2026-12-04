@@ -4,7 +4,7 @@
  * Cada asesor avanza según el % de SU meta del mes en Lempiras (facturado SAP ÷ meta): todos compiten parejo aunque las metas sean distintas.
  * Filtro «Contado»: % de lo facturado que es de contado (solo cuando SAP manda la condición de pago). Podio de los tres primeros.
  * Cada asesor elige su vehículo tocando su carril (el editor puede cambiar el de cualquiera).
- * Un asesor ve el % de todos y los Lempiras solo suyos (el servidor no manda los de los demás).
+ * Los asesores ven puntos (1,000 = su meta), nunca Lempiras (el servidor no los manda); editor y visualizador ven además los Lempiras.
  * Íconos: Twemoji (CC BY 4.0) y Noto Emoji (Apache 2.0) copiados en ranking/v/ para que funcionen sin conexión; pegaso.svg (sobre el caballo
  * de Fluent Emoji, MIT) y jaguar.svg dibujados para MarketView.
  */
@@ -89,19 +89,19 @@
     sel.value = D.mes;
     raiz.querySelector('.rk').classList.toggle('pasado', D.mes !== ult);
     const transcurridos = D.habiles - D.restantes, cerrado = D.esperado >= 100;
-    q('[data-dia]').innerHTML = cerrado ? `<b>🏁</b><small>mes cerrado<br>${D.habiles} días hábiles</small>` : `<b>${D.esperado} %</b><small>del mes hábil<br>día ${Math.max(0, transcurridos)} de ${D.habiles}</small>`;
+    q('[data-dia]').innerHTML = cerrado ? `<b>🏁</b><small>mes cerrado<br>${D.habiles} días hábiles</small>` : `<b>${pts(D.esperado)}</b><small>pts deberían llevar hoy<br>día ${Math.max(0, transcurridos)} de ${D.habiles}</small>`;
     raiz.querySelectorAll('[data-f]').forEach(b => {
       b.setAttribute('aria-selected', String(b.dataset.f === filtro));
       if (b.dataset.f === 'contado') { b.disabled = !D.contado; b.title = D.contado ? '' : 'Pronto: falta que SAP envíe la condición de pago (contado o crédito)'; }
     });
     q('[data-nota]').innerHTML = filtro === 'meta'
-      ? 'Cada quien corre contra <b>su propia meta</b> del mes en Lempiras: la bandera a cuadros es el 100 %. La línea amarilla marca dónde se debería ir hoy.'
+      ? 'Todos corren contra <b>su propia meta</b> del mes: <b>1,000 puntos = meta cumplida</b> (la bandera a cuadros). Por eso va adelante quien más avanza en su meta, no quien más factura. La línea amarilla marca cuántos puntos se deberían llevar hoy.'
       : 'Posición según el <b>% de lo facturado que es de contado</b>. Vender de contado es dinero en caja: también cuenta.';
     // Podio
     const p = filas.slice(0, 3), orden3 = [p[1], p[0], p[2]], med = ['1f948', '1f947', '1f949'], lug = [2, 1, 3];
     q('[data-podio]').innerHTML = filas.length ? orden3.map((f, i) => f ? `<div class="rk-esc rk-l${lug[i]} ${f.yo ? 'yo' : ''}">
         <div class="rk-av"><span>${esc(ini(f.n))}</span><img src="${img(med[i])}" alt="Lugar ${lug[i]}" class="rk-med"></div>
-        <b class="rk-pn">${esc(f.n)}</b><span class="rk-pp">${fmtV(f)}</span>${f.l != null && filtro === 'meta' ? `<small>${L(f.l)} de ${L(f.meta)}</small>` : ''}
+        <b class="rk-pn">${esc(f.n)}</b><span class="rk-pp">${fmtV(f)}</span>${f.l != null && filtro === 'meta' ? `<small>${L(f.l)} de ${L(f.meta)}</small>` : filtro === 'meta' ? '<small>de 1,000 pts</small>' : ''}
         <div class="rk-bloque"><span>${lug[i]}</span></div></div>` : '<div class="rk-esc vacio"></div>').join('') : '';
     // Pista
     const pista = q('[data-pista]');
@@ -147,7 +147,7 @@
       veh.classList.toggle('izq', x > 76);
     });
     if (primera) { requestAnimationFrame(() => requestAnimationFrame(mover)); primera = false; } else mover();
-    q('[data-pie]').innerHTML = `Facturado de SAP${D.corte ? ' al ' + esc(D.corte.slice(8, 10)) + ' de ' + MES[mes] : ''}, sin fletes. ${D.elegir ? 'Toque ' + (D.elegir === 'todos' ? 'un carril' : 'su carril') + ' para cambiar de vehículo. ' : ''}<span class="rk-cred">Íconos: Twemoji (CC BY 4.0), Noto Emoji (Apache 2.0) y Fluent Emoji (MIT)</span>`;
+    q('[data-pie]').innerHTML = `Puntos según lo facturado en SAP${D.corte ? ' al ' + esc(D.corte.slice(8, 10)) + ' de ' + MES[mes] : ''}, sin fletes. ${D.elegir ? 'Toque ' + (D.elegir === 'todos' ? 'un carril' : 'su carril') + ' para cambiar de vehículo. ' : ''}<span class="rk-cred">Íconos: Twemoji (CC BY 4.0), Noto Emoji (Apache 2.0) y Fluent Emoji (MIT)</span>`;
   }
 
   async function cambiarMes(m) {
@@ -163,9 +163,11 @@
     finally { if (yo === pidiendo && raiz) raiz.querySelector('[data-pista]').classList.remove('cargando'); }
   }
 
+  // Puntos: 1,000 = la meta del mes de cada quien (así nadie ve los Lempiras de los demás y se entiende por qué va adelante)
+  const pts = pct => Math.round((Number(pct) || 0) * 10).toLocaleString('en-US');
   function fmtV(f) {
     if (filtro === 'contado') return f.contado == null ? '—' : Math.round(f.contado) + ' % contado';
-    return (f.pct >= 10 ? Math.round(f.pct) : f.pct.toFixed(1)) + ' %';
+    return pts(f.pct) + ' pts';
   }
 
   function carril(f, v) {
