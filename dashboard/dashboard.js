@@ -18,6 +18,9 @@
     { t: 'AGREGADOS', us: ['Agregados'] }
   ];
   const NEG_TXT = { concreto: 'Concreto', bloques: 'Bloques', prefabricados: 'Prefabricados', 'trituración': 'Trituración', otros: 'Otras' };
+  const NOM_U = { 'Servicios de Concreto': 'Servicios adicionales', 'Otros / sin meta': 'Otros' };   // solo lo que se muestra (Diego, 05/12/2026)
+  const nomU = u => NOM_U[u] || u;
+  const FACTOR_NEGO = 0.3;   // proyección de cierre: + 30 % de lo que está en negociación (Diego, 05/12/2026)
   const UM = { 'Concreto': 'm³', 'Servicios de Concreto': 'm³', 'Bloques': 'unid', 'Prefabricados Menores': 'unid', 'Tuberías': 'unid', 'Agregados': 'm³', 'Prefabricados Mayores': 'unid' };
 
   let raiz = null, C = null, P = null, D = null, generacion = 0, cargando = false, tBusca = 0, tAncho = 0, ro = null;
@@ -245,24 +248,25 @@
   function perspectivas(estado, opc) {
     const F = filtros(), ms = new Set(opc && opc.meses || X.mesesVal.map(m => m.k)), us = usDe(opc);
     const campo = vol() ? 'vm' : 'mm';
-    let total = 0, porFact = 0; const ids = new Set();
+    let total = 0, porFact = 0, prob = 0; const ids = new Set();
     D.proy.forEach(e => {
       if (e.estado !== estado || !F.proy(e)) return;
       if (us && !us.has(e.unidad)) return;
       if (opc && opc.asesor && e.asesor !== opc.asesor) return;
       if (opc && opc.planta && e.planta !== opc.planta) return;
-      Object.keys(e[campo]).forEach(k => { if (ms.has(k)) { total += e[campo][k]; porFact += e[campo][k] * (1 - avance(k)); ids.add(e.id); } });
+      Object.keys(e[campo]).forEach(k => { if (ms.has(k)) { total += e[campo][k]; porFact += e[campo][k] * (1 - avance(k)); if (avance(k) < 1) prob += e[campo][k] * FACTOR_NEGO; ids.add(e.id); } });
     });
-    return { total: total, porFact: porFact, n: ids.size };
+    return { total: total, porFact: porFact, prob: prob, n: ids.size };
   }
   /** Una fila de la tabla de unidades (o de ranking, plantas…). meta ya viene calculada. */
   function fila(opc, meta, ksMeta) {
     const fa = facturado(opc), pg = perspectivas('Ganado', opc), ne = perspectivas('Perspectiva', opc);
     const faM = ksMeta && ksMeta.length ? facturado(Object.assign({}, opc, { meses: ksMeta })) : 0;
     const pgM = ksMeta && ksMeta.length ? perspectivas('Ganado', Object.assign({}, opc, { meses: ksMeta })) : { porFact: 0 };
+    const neM = ksMeta && ksMeta.length ? perspectivas('Perspectiva', Object.assign({}, opc, { meses: ksMeta })) : { prob: 0 };
     const ritmo = ritmoDe(ksMeta && ksMeta.length ? ksMeta : X.mesesVal.map(m => m.k));
     const m = meta === null || meta === undefined ? null : meta;
-    return { fact: fa, meta: m, ganado: pg.total, porFact: pg.porFact, nGanado: pg.n, nego: ne.total, nNego: ne.n, proy: fa + pg.porFact, proyM: faM + pgM.porFact, cumpl: m > 0 ? faM / m : null, estatus: estatus(faM, m, ritmo), ritmo: ritmo, factMeta: faM };
+    return { fact: fa, meta: m, ganado: pg.total, porFact: pg.porFact, nGanado: pg.n, nego: ne.total, nNego: ne.n, negoProb: ne.prob, proy: fa + pg.porFact + ne.prob, proyM: faM + pgM.porFact + neM.prob, cumpl: m > 0 ? faM / m : null, estatus: estatus(faM, m, ritmo), ritmo: ritmo, factMeta: faM };
   }
   function calcular() {
     const ksAll = X.mesesVal.map(m => m.k), ksMeta = mesesConMeta();
@@ -381,7 +385,7 @@
     const puede = C.rol === 'editor' && !(C.usuario && C.usuario.soloLectura);
     const rapidos = [['mes', 'Este mes'], ['ant', 'Mes anterior'], ['tres', 'Últimos 3 meses'], ['anio', 'Año ' + D.rango.mesActual.slice(0, 4)]];
     const max = D.rango.maximo || est.hasta, min = D.rango.minimo || '2026-01';
-    const unid = vol() ? `<div class="dash-unids" role="group" aria-label="Unidad de negocio">${UNIDADES_VOL().map(u => `<button type="button" class="dash-chip" data-acc="unidad" data-v="${esc(u)}" aria-pressed="${u === est.unidad}">${esc(u)} <small>${esc(UM[u])}</small></button>`).join('')}</div>` : '';
+    const unid = vol() ? `<div class="dash-unids" role="group" aria-label="Unidad de negocio">${UNIDADES_VOL().map(u => `<button type="button" class="dash-chip" data-acc="unidad" data-v="${esc(u)}" aria-pressed="${u === est.unidad}">${esc(nomU(u))} <small>${esc(UM[u])}</small></button>`).join('')}</div>` : '';
     return `<section class="mv-card dash-fb" aria-label="Filtros">
       <div class="dash-fb-top">
         <button type="button" class="mv-btn dash-fbtn" data-acc="filtros" aria-expanded="${est.filtrosAbiertos}">${IC.filtro}<span>Filtros</span>${act ? `<b class="dash-n">${act}</b>` : ''}</button>
@@ -422,7 +426,7 @@
     return `<div class="mv-card dash-kpi ${cls || ''}"><span class="dash-kpi-t">${titulo}${info ? infoI(info) : ''}</span><b class="dash-kpi-v">${valor}</b>${extra || ''}<span class="dash-kpi-s">${sub || ''}</span></div>`;
   }
   function seccionKpis(R) {
-    const t = R.total, cerrado = todosCerrados(), um = vol() ? ' · ' + esc(est.unidad) : '';
+    const t = R.total, cerrado = todosCerrados(), um = vol() ? ' · ' + esc(nomU(est.unidad)) : '';
     const fu = vol() ? R.unidades[est.unidad] : t;                           // en volumen, todo es de la unidad elegida
     const sinMeta = fu.meta === null, pendiente = !mesesConMeta().length;
     const c = claseEst(fu.estatus), cumpl = fu.cumpl;
@@ -440,24 +444,24 @@
       ${kpi('Facturado real', fv(fu.fact), corte || 'Reporte de ventas SAP')}
       ${kpi('Perspectivas ganadas', fv(vol() ? fu.ganado : g.total), nGan + ' · ' + fv(vol() ? fu.nego : R.nego.total) + ' en negociación', '', cerrado ? 'gris' : '',
         'Proyectos en estado Ganado de MarketView: volumen × precio promedio de la zona (concreto: Norte L 3,405.86 y Centro Sur L 3,891.80 del Forecast; las demás unidades usan su precio de referencia). Las perspectivas en negociación todavía no se cuentan como ganadas.')}
-      ${kpi('Proyección de cierre', fv(pro), cerrado ? 'Mes cerrado: facturado final' : 'Facturado ' + fv(fu.fact) + ' + ganado por facturar ' + fv(fu.porFact), '', '',
-        'Lo ganado se va facturando mientras corre el mes; solo se suma la parte del mes que falta. En un mes cerrado la proyección es el facturado.')}
+      ${kpi('Proyección de cierre', fv(pro), cerrado ? 'Mes cerrado: facturado final' : 'Facturado ' + fv(fu.fact) + ' + ganado por facturar ' + fv(fu.porFact) + ' + 30 % en negociación ' + fv(fu.negoProb || 0), '', '',
+        'Proyección = facturado + ganado por facturar + 30 % de lo que está en negociación. Ganado por facturar: los proyectos en estado Ganado de MarketView con volumen en el mes (volumen × precio promedio), menos la parte del mes que ya corrió, porque esa ya debería estar en lo facturado. En negociación: proyectos en estado Perspectiva con volumen en el mes; se suma el 30 %. En un mes cerrado la proyección es el facturado.')}
     </section>`;
   }
 
   /* ===================== Unidades de negocio ===================== */
   function sumarFilas(filas, um) {
-    const s = { fact: 0, porFact: 0, ganado: 0, nego: 0, factMeta: 0, proy: 0, proyM: 0, meta: null, um: um, ritmo: filas[0] ? filas[0].ritmo : 0 };
-    filas.forEach(f => { s.fact += f.fact; s.porFact += f.porFact; s.ganado += f.ganado; s.nego += f.nego; s.factMeta += f.factMeta; s.proyM += f.proyM; if (f.meta !== null) s.meta = (s.meta || 0) + f.meta; });
-    s.proy = s.fact + s.porFact;
+    const s = { fact: 0, porFact: 0, ganado: 0, nego: 0, negoProb: 0, factMeta: 0, proy: 0, proyM: 0, meta: null, um: um, ritmo: filas[0] ? filas[0].ritmo : 0 };
+    filas.forEach(f => { s.fact += f.fact; s.porFact += f.porFact; s.ganado += f.ganado; s.nego += f.nego; s.negoProb += f.negoProb || 0; s.factMeta += f.factMeta; s.proyM += f.proyM; if (f.meta !== null) s.meta = (s.meta || 0) + f.meta; });
+    s.proy = s.fact + s.porFact + s.negoProb;
     s.cumpl = s.meta > 0 ? s.factMeta / s.meta : null;
     s.estatus = estatus(s.factMeta, s.meta, s.ritmo);
     return s;
   }
   function filaUnidad(nombre, f, cls) {
     const sub = f.meta > 0 && num(f.proyM) ? fp(f.proyM / f.meta) + ' de la meta' : '';
-    return `<div class="dash-r ${cls || ''}" role="row"${cls ? '' : ` data-acc="unidad-fila" data-v="${esc(nombre)}"`}>
-      <div class="c-n" role="rowheader">${esc(nombre)}${UM[nombre] && !cls ? `<small>${UM[nombre]}</small>` : ''}</div>
+    return `<div class="dash-r ${cls || ''}" role="row"${!cls || cls === 'tot' ? ` data-acc="unidad-fila" data-v="${esc(nombre)}" title="Toque para ver el detalle de lo facturado"` : ''}>
+      <div class="c-n" role="rowheader">${esc(nomU(nombre))}${UM[nombre] && !cls ? `<small>${UM[nombre]}</small>` : ''}${!cls || cls === 'tot' ? '<i class="dash-mas" aria-hidden="true">▸</i>' : ''}</div>
       <div class="c-b">${barra(f)}</div>
       <div class="c-m" data-l="Meta">${celdaMeta(f)}</div>
       <div class="c-f" data-l="Facturado" title="${esc(fvFull(f.fact, f.um))}">${fv(f.fact, f.um)}</div>
@@ -487,7 +491,7 @@
     const ritmoTxt = X.mesesVal.length ? (todosCerrados() ? 'Mes cerrado: ritmo esperado 100 %' : 'Ritmo esperado al ' + fechaCorta(D.meta.corte_facturado) + ': ' + fp(R.ritmo)) : '';
     const sinMeta = R.pendientes.length && R.ksMeta.length ? `<p class="dash-nota">Meta de ${esc(pendTxt(R.pendientes))} pendiente de cargar; el cumplimiento y el estatus usan solo los meses con meta.</p>` : '';
     return `<section class="mv-card dash-sec dash-un" aria-label="Unidades de negocio">
-      ${cab('Unidades de negocio', esc(ritmoTxt) + (ritmoTxt ? ' · ' : '') + 'Proyección = facturado + ganado por facturar' + infoI('Ganado por facturar = lo ganado del mes × (1 − ritmo esperado): lo ganado se va facturando mientras corre el mes y solo se suma la parte que falta. En un mes cerrado la proyección es el facturado. Ritmo esperado = horas hábiles transcurridas ÷ horas hábiles del mes (lunes a viernes 9 h, sábado 4 h, domingo 0). Estatus: cumplimiento ÷ ritmo esperado (100 % o más En ritmo; 85 % o más En riesgo).') + (vol() ? ' · Volumen' : ''))}
+      ${cab('Unidades de negocio', esc(ritmoTxt) + (ritmoTxt ? ' · ' : '') + 'Proyección = facturado + ganado por facturar + 30 % en negociación · toque una unidad para ver el detalle' + infoI('Ganado por facturar = lo ganado del mes × (1 − ritmo esperado): lo ganado se va facturando mientras corre el mes y solo se suma la parte que falta. A eso se suma el 30 % de lo que está en negociación (estado Perspectiva) para el mes. En un mes cerrado la proyección es el facturado. Ritmo esperado = horas hábiles transcurridas ÷ horas hábiles del mes (lunes a viernes 9 h, sábado 4 h, domingo 0). Estatus: cumplimiento ÷ ritmo esperado (100 % o más En ritmo; 85 % o más En riesgo).') + (vol() ? ' · Volumen' : ''))}
       <div class="dash-leyenda" aria-hidden="true"><span><i class="lf"></i>Facturado</span><span><i class="lg"></i>Ganado por facturar</span><span><i class="lr"></i>Ritmo esperado</span><span><i class="lm"></i>Meta</span></div>
       <div class="dash-tbl" role="table" aria-label="Unidades de negocio">
         <div class="dash-r dash-rh" role="row"><div class="c-n" role="columnheader">Unidad</div><div class="c-b" role="columnheader">Avance</div><div class="c-m" role="columnheader">Meta</div><div class="c-f" role="columnheader">Facturado</div><div class="c-c" role="columnheader">Cumpl.</div><div class="c-g" role="columnheader">Ganado por facturar</div><div class="c-p" role="columnheader">Proyección</div><div class="c-e" role="columnheader">Estatus</div></div>
@@ -516,8 +520,8 @@
     // proyección de cierre del mes (solo mes en curso): facturado + ganado por facturar
     let proy = null;
     if (!m.cerrado && !m.futuro && ult > 0) {
-      const pg = perspectivas('Ganado', { meses: [k], us: vol() ? [est.unidad] : null });
-      proy = t + pg.porFact;
+      const pg = perspectivas('Ganado', { meses: [k], us: vol() ? [est.unidad] : null }), ne = perspectivas('Perspectiva', { meses: [k], us: vol() ? [est.unidad] : null });
+      proy = t + pg.porFact + ne.prob;
     }
     return { k: k, dias: dias, porDia: porDia, acum: acum, ult: ult, meta: meta, ritmo: ritmo, proy: proy, cerrado: m.cerrado, corte: m.corte };
   }
@@ -532,7 +536,7 @@
       if (S.meta === null) nota = X.pend.has(S.k) ? 'Meta pendiente de cargar' : 'Sin meta para este filtro';
       cuerpo = est.tabla ? tablaGrafico(S) : '<div class="dash-gw"><div class="dash-g" data-g></div><div class="dash-tip" hidden></div></div>';
     }
-    const sub = S ? (S.cerrado ? 'Mes cerrado' : 'Al ' + fechaCorta(S.corte)) + ' · ' + (vol() ? esc(est.unidad) : 'Lempiras') : '';
+    const sub = S ? (S.cerrado ? 'Mes cerrado' : 'Al ' + fechaCorta(S.corte)) + ' · ' + (vol() ? esc(nomU(est.unidad)) : 'Lempiras') : '';
     return `<section class="mv-card dash-sec dash-graf" aria-label="Facturación acumulada">
       ${cab('Facturación acumulada', sub, sel + tog)}
       ${cuerpo}${nota ? `<p class="dash-nota dash-pend-n">${esc(nota)}</p>` : ''}</section>`;
@@ -624,9 +628,9 @@
     const filas = ESTADOS.filter(s => g[s[0]]).map(s => `<div class="dash-es"><div class="dash-es-t"><i class="${s[2]}"></i><b>${s[1]}</b><span>${g[s[0]].n.size} proy.</span></div>
       <div class="dash-es-b"><i class="${s[2]}" style="width:${Math.max(2, g[s[0]].t / max * 100)}%"></i></div><div class="dash-es-v" title="${esc(fvFull(g[s[0]].t))}">${fv(g[s[0]].t, vol() ? UM[est.unidad] : '')}</div></div>`).join('');
     return `<section class="mv-card dash-sec dash-est-s" aria-label="Perspectivas por estado">
-      ${cab('Perspectivas por estado', 'Proyectos de MarketView' + (vol() ? ' · ' + esc(est.unidad) : ''))}
+      ${cab('Perspectivas por estado', 'Proyectos de MarketView' + (vol() ? ' · ' + esc(nomU(est.unidad)) : ''))}
       ${filas || '<p class="dash-nota">No hay proyectos con volumen en este período y filtro.</p>'}
-      <p class="dash-nota">Lo ganado se muestra como «ganado por facturar» en la proyección; lo que está en negociación no se suma.</p></section>`;
+      <p class="dash-nota">En la proyección se suma lo ganado que falta por facturar y el 30 % de lo que está en negociación.</p></section>`;
   }
 
   /* ===================== Ranking de asesores ===================== */
@@ -649,7 +653,7 @@
     const cuerpo = conDatos.map((a, i) => fila(a, i + 1)).join('');
     const ofi = R.oficinas && (R.oficinas.fact || R.oficinas.ganado) ? `<div class="dash-sepof"></div>${fila(R.oficinas, '')}` : '';
     return `<section class="mv-card dash-sec dash-rank" aria-label="Ranking de asesores">
-      ${cab('Ranking de asesores', 'Ordenado por facturado real · ' + esc(rangoTxt()) + (vol() ? ' · ' + esc(est.unidad) : '') + (hayPlanta() ? ' · metas individuales no disponibles con filtro de planta' : ''))}
+      ${cab('Ranking de asesores', 'Ordenado por facturado real · ' + esc(rangoTxt()) + (vol() ? ' · ' + esc(nomU(est.unidad)) : '') + (hayPlanta() ? ' · metas individuales no disponibles con filtro de planta' : ''))}
       ${cuerpo || ofi ? `<div class="dash-tbl" role="table" aria-label="Ranking de asesores">
         <div class="dash-r dash-ra dash-rh" role="row"><div class="c-pos" role="columnheader">#</div><div class="c-n" role="columnheader">Asesor</div><div class="c-b" role="columnheader">Avance</div><div class="c-f" role="columnheader">Facturado</div><div class="c-m" role="columnheader">Meta</div><div class="c-c" role="columnheader">Cumpl.</div><div class="c-g" role="columnheader">Ganado por facturar</div><div class="c-p" role="columnheader">Proyección</div><div class="c-e" role="columnheader">Estatus</div></div>
         ${cuerpo}${ofi}</div>` : '<p class="dash-nota">Ningún asesor coincide con los filtros.</p>'}</section>`;
@@ -661,7 +665,7 @@
     const filas = R.plantas.filter(p => p.fact > 0 || est.plantas.indexOf(p.n) >= 0).map(p => `<button type="button" class="dash-pl${est.plantas.indexOf(p.n) >= 0 ? ' sel' : ''}" data-acc="planta" data-v="${esc(p.n)}" aria-pressed="${est.plantas.indexOf(p.n) >= 0}">
       <span class="dash-pl-n">${esc(p.n)}<small>${esc(NEG_TXT[p.g] || '')}</small></span><span class="dash-pl-b"><i style="width:${Math.max(1.5, Math.max(0, p.fact) / max * 100)}%"></i></span><span class="dash-pl-v" title="${esc(fvFull(p.fact))}">${fv(p.fact)}</span></button>`).join('');
     return `<section class="mv-card dash-sec dash-plantas" aria-label="Plantas">
-      ${cab('Plantas', 'Facturado de ' + esc(rangoTxt()) + (vol() ? ' · ' + esc(est.unidad) : '') + ' · toque una para filtrar')}
+      ${cab('Plantas', 'Facturado de ' + esc(rangoTxt()) + (vol() ? ' · ' + esc(nomU(est.unidad)) : '') + ' · toque una para filtrar')}
       ${filas || '<p class="dash-nota">Sin facturación en este período.</p>'}</section>`;
   }
 
@@ -763,7 +767,7 @@
         <div class="dash-mini"><div><span>Cumplimiento</span><b>${num(a.cumpl) ? fp(a.cumpl) : '—'}</b></div><div><span>Facturado</span><b>${fv(a.fact)}</b></div>
           <div><span>Meta</span><b>${a.meta == null ? '—' : fv(a.meta)}</b></div><div><span>Proyección</span><b>${fv(a.proy)}</b></div></div>
         <h3>Facturado por unidad</h3>
-        <div class="dash-hoja-u">${unidades.length ? unidades.map(u => `<div><span>${esc(u)}</span><b>${fv(por[u], UM[u])}</b></div>`).join('') : '<p class="dash-nota">Sin facturación en este período.</p>'}</div>
+        <div class="dash-hoja-u">${unidades.length ? unidades.map(u => `<div><span>${esc(nomU(u))}</span><b>${fv(por[u], UM[u])}</b></div>`).join('') : '<p class="dash-nota">Sin facturación en este período.</p>'}</div>
         <h3>${ps.length} proyectos</h3>
         <div class="dash-hoja-l">${ps.length ? ps.map(filaProyecto).join('') : '<p class="dash-nota">No tiene proyectos con volumen en este período.</p>'}</div>
       </div>`;
@@ -863,10 +867,28 @@
     else if (acc === 'tabla') { est.tabla = !est.tabla; pintar(); }
     else if (acc === 'planta') { const i = est.plantas.indexOf(v); if (i >= 0) est.plantas.splice(i, 1); else est.plantas.push(v); filtrosCambiaron(false); }
     else if (acc === 'asesor') abrirAsesor(v);
+    else if (acc === 'unidad-fila') detalleUnidad(b, v);
     else if (acc === 'estado') { est.estado = est.estado === v ? '' : v; est.pagina = 0; sincronizarFiltros(); pintarProyectos(); }
     else if (acc === 'pag') { est.pagina = Math.max(0, est.pagina + Number(v)); pintarProyectos(); const s = raiz.querySelector('.dash-proy'); s && s.scrollIntoView({ block: 'start', behavior: mqMov.matches ? 'auto' : 'smooth' }); }
     else if (acc === 'proyecto') { cerrarPanel(); C.abrir('proyectos', { editar: v }); }
     else if (acc === 'cerrar') cerrarPanel();
+  }
+  /* Detalle de lo facturado de una unidad (o del total): cuenta de ingreso de SAP, productos y clientes. Servidor: DashboardDetalle.gs */
+  async function detalleUnidad(fila, unidad) {
+    const sig = fila.nextElementSibling;
+    if (sig && sig.classList.contains('dash-det')) { sig.remove(); fila.classList.remove('abierta'); return; }
+    raiz.querySelectorAll('.dash-det').forEach(x => x.remove()); raiz.querySelectorAll('.dash-r.abierta').forEach(x => x.classList.remove('abierta'));
+    fila.classList.add('abierta');
+    const det = document.createElement('div'); det.className = 'dash-det'; det.setAttribute('role', 'region');
+    det.innerHTML = '<p class="dash-nota">Cargando el detalle de SAP…</p>'; fila.after(det);
+    try {
+      const d = await C.api('dashboard.verDetalle', { desde: est.desde, hasta: est.hasta, unidad: unidad, plantas: est.plantas, asesores: est.asesores }, { tiempo: 90 });
+      if (!det.isConnected) return;
+      const lista = (t, xs, conQ) => `<div class="dash-det-c"><h4>${esc(t)}</h4>${xs.length ? `<ol>${xs.map(x => `<li><span>${esc(x.n)}${conQ && x.q ? `<small>${nf(x.q)}</small>` : ''}</span><b>${fv(x.l)}</b></li>`).join('')}</ol>` : '<p class="dash-nota">Sin líneas.</p>'}</div>`;
+      const otros = unidad === 'Otros / sin meta' ? '<p class="dash-nota"><b>«Otros»</b> son ventas cuya cuenta de ingreso en SAP no corresponde a ninguna unidad con meta: sobre todo los fletes de la planta de bloques (cuenta «servicios Fesitranh») y cualquier cuenta sin regla. Suman al total, pero no a una unidad. Abajo se ve de qué cuentas se compone.</p>' : '';
+      det.innerHTML = otros + `<p class="dash-nota">${esc(nomU(unidad === 'TOTAL' ? 'Todo lo facturado' : unidad))}: ${fv(d.total)} en ${nf(d.lineas)} líneas de factura · ${nf(d.nClientes)} clientes · ${nf(d.nProductos)} productos (del ${esc(d.desde)} al ${esc(d.hasta)}).</p>` +
+        `<div class="dash-det-g">${lista('Por cuenta de ingreso (SAP)', d.cuentas)}${lista('Productos que más facturan', d.productos, true)}${lista('Clientes que más compran', d.clientes)}</div>`;
+    } catch (e) { if (det.isConnected) det.innerHTML = `<p class="dash-nota">No se pudo traer el detalle: ${esc(e.message || 'revise la conexión')}.</p>`; }
   }
   function sincronizarFiltros() {
     raiz.querySelectorAll('.dash-chips [data-acc="estado"]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.v === est.estado)));
