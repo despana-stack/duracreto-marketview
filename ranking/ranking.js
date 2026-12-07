@@ -65,10 +65,11 @@
   function esqueleto() {
     raiz.innerHTML = `<div class="rk">
       <header class="rk-cab"><div><label class="rk-eti rk-mes">Carrera de <select data-mes-sel aria-label="Mes de la carrera"></select></label><h2>¿Quién va adelante?</h2></div><div class="rk-dia" data-dia></div></header>
-      <div class="rk-filtros" role="tablist" aria-label="Medir por">
+      <div class="rk-barra"><div class="rk-filtros" role="tablist" aria-label="Medir por">
         <button role="tab" data-f="meta">% de su meta</button>
         <button role="tab" data-f="contado">Contado vs crédito</button>
-      </div>
+      </div><button class="rk-btn-est" data-estrellas aria-expanded="false">⭐ Estrellas del año</button></div>
+      <section class="rk-est" data-est-panel hidden></section>
       <p class="rk-nota" data-nota></p>
       <section class="rk-podio" aria-label="Podio" data-podio></section>
       <section class="rk-pista" aria-label="Carrera" data-pista></section>
@@ -77,6 +78,10 @@
     raiz.querySelector('.rk-filtros').onclick = e => {
       const b = e.target.closest('[data-f]'); if (!b || b.disabled || b.dataset.f === filtro) return;
       filtro = b.dataset.f; pintar(false);
+    };
+    raiz.querySelector('[data-estrellas]').onclick = () => {
+      const pan = raiz.querySelector('[data-est-panel]'), b = raiz.querySelector('[data-estrellas]'), abre = pan.hidden;
+      pan.hidden = !abre; b.setAttribute('aria-expanded', String(abre)); if (abre) pintarEstrellas();
     };
     raiz.querySelector('[data-mes-sel]').onchange = e => cambiarMes(e.target.value);
     raiz.querySelector('[data-pista]').onclick = e => { const c = e.target.closest('[data-n]'); if (c && c.dataset.elige) elegir(c.dataset.n); };
@@ -98,6 +103,8 @@
     q('[data-nota]').innerHTML = filtro === 'meta'
       ? 'Todos corren contra <b>su propia meta</b> del mes: <b>1,000 puntos = meta cumplida</b> (la bandera a cuadros). Por eso va adelante quien más avanza en su meta, no quien más factura. La línea amarilla marca cuántos puntos se deberían llevar hoy.'
       : 'Posición según el <b>% de lo facturado que es de contado</b>. Vender de contado es dinero en caja: también cuenta.';
+    if (D.estimado && filtro === 'meta') q('[data-nota]').innerHTML += ` <span class="rk-estim">Este mes no tenía meta cargada: se usa como referencia la meta de ${MES[+D.estimado.slice(5, 7) - 1]}.</span>`;
+    if (!q('[data-est-panel]').hidden) pintarEstrellas();
     // Podio
     const p = filas.slice(0, 3), orden3 = [p[1], p[0], p[2]], med = ['1f948', '1f947', '1f949'], lug = [2, 1, 3];
     q('[data-podio]').innerHTML = filas.length ? orden3.map((f, i) => f ? `<div class="rk-esc rk-l${lug[i]} ${f.yo ? 'yo' : ''}">
@@ -130,7 +137,7 @@
       if (puede(f.n)) { c.dataset.elige = '1'; c.title = 'Toque para elegir su vehículo'; } else { delete c.dataset.elige; c.removeAttribute('title'); }
       c.querySelector('.rk-pos').textContent = i + 1;
       c.querySelector('.rk-pct').textContent = fmtV(f);
-      const sub = c.querySelector('.rk-sub'); sub.textContent = String(f.z || '').replace(/^Zona /, '');
+      const sub = c.querySelector('.rk-sub'), est = estrellasDe(f.n); sub.innerHTML = (est ? `<span class="rk-mini">★ ${est}</span> ` : '') + esc(String(f.z || '').replace(/^Zona /, ''));
       const veh = c.querySelector('.rk-veh'); if (f.l != null) veh.dataset.l = L(f.l) + ' de ' + L(f.meta); else delete veh.dataset.l;   // solo gerencia, al pasar el mouse
       pista.appendChild(c);
     });
@@ -150,6 +157,21 @@
     });
     if (primera) { requestAnimationFrame(() => requestAnimationFrame(mover)); primera = false; } else mover();
     q('[data-pie]').innerHTML = `Puntos según lo facturado en SAP${D.corte ? ' al ' + esc(D.corte.slice(8, 10)) + ' de ' + MES[mes] : ''}, sin fletes. ${D.elegir ? 'Toque ' + (D.elegir === 'todos' ? 'un carril' : 'su carril') + ' para cambiar de vehículo. ' : ''}<span class="rk-cred">Íconos: Twemoji (CC BY 4.0), Noto Emoji (Apache 2.0) y Fluent Emoji (MIT)</span>`;
+  }
+
+  /* Estrellas del año: 1.er lugar del mes 5 ★, 2.º 3 ★, 3.º 1 ★ (solo meses cerrados). */
+  function estrellasDe(nombre) {
+    const t = String(nombre).toLowerCase().split(/\s+/)[0];
+    const x = (D.estrellas || []).find(e => e.n === nombre) || (D.estrellas || []).find(e => { const a = e.n.toLowerCase().split(/\s+/); return a[0] === t && nombre.toLowerCase().split(/\s+/).slice(1).some(w => a.slice(1).map(z => z.normalize('NFD').replace(/[\u0300-\u036f]/g, '')).indexOf(w.normalize('NFD').replace(/[\u0300-\u036f]/g, '')) >= 0); });
+    return x ? x.e : 0;
+  }
+  function pintarEstrellas() {
+    const pan = raiz.querySelector('[data-est-panel]'), lista = D.estrellas || [], pts = D.puntos || [5, 3, 1], max = Math.max(1, ...lista.map(x => x.e)), anio = (mesHoy || D.mes).slice(0, 4);
+    const med = l => l === 1 ? '🥇' : l === 2 ? '🥈' : '🥉';
+    pan.innerHTML = `<div class="rk-est-h"><b>Estrellas ${anio}</b><small>Cada mes cerrado: 1.<sup>er</sup> lugar ⭐${pts[0]} · 2.º ⭐${pts[1]} · 3.º ⭐${pts[2]}. Al cierre de diciembre gana quien más acumule.</small></div>` +
+      (lista.length ? `<ol class="rk-est-l">${lista.map((x, i) => `<li class="${i === 0 ? 'top' : ''}"><span class="rk-est-p">${i + 1}</span><span class="rk-est-n">${esc(x.n)}<small>${x.meses.map(m => `<i title="${MES[+m[0].slice(5, 7) - 1]}">${med(m[1])}${MES[+m[0].slice(5, 7) - 1].slice(0, 3)}</i>`).join('')}</small></span><span class="rk-est-b"><i style="width:${Math.round(x.e / max * 100)}%"></i></span><b class="rk-est-e">★ ${x.e}</b></li>`).join('')}</ol>`
+        : '<p class="rk-nota">Todavía no hay meses cerrados con ranking.</p>') +
+      '<p class="rk-pie">Meses sin meta cargada: se usó como referencia la meta actual de cada asesor.</p>';
   }
 
   async function cambiarMes(m) {

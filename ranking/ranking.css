@@ -130,3 +130,23 @@
 .rk-carril:hover{z-index:4}
 .rk-veh[data-l]:hover::after,.rk-av[data-l]:hover::after{content:attr(data-l);position:absolute;left:50%;bottom:calc(100% - 2px);transform:translateX(-50%);background:var(--yellow);color:var(--ink);font-size:12px;font-weight:700;white-space:nowrap;border-radius:8px;padding:3px 8px;box-shadow:0 4px 14px rgba(0,0,0,.4);z-index:6;pointer-events:none}
 .rk-av[data-l]:hover::after{bottom:auto;top:calc(100% + 4px)}
+
+/* Estrellas del año (06/12/2026) */
+.rk-barra{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.rk-btn-est{border:0;border-radius:999px;padding:8px 14px;font-weight:700;font-size:13px;cursor:pointer;background:linear-gradient(135deg,#FFE45C,#F9D600 50%,#F4B400);color:var(--ink);box-shadow:var(--sombra)}
+.rk-btn-est[aria-expanded="true"]{background:var(--ink);color:var(--yellow)}
+.rk-est{margin:10px 0 4px;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:12px 14px;box-shadow:var(--sombra);animation:rk-sube .35s cubic-bezier(.2,.8,.2,1)}
+.rk-est-h{display:flex;flex-direction:column;gap:2px;margin-bottom:8px}
+.rk-est-h b{font-size:16px}.rk-est-h small{color:var(--muted);font-size:12px}
+.rk-est-l{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.rk-est-l li{display:grid;grid-template-columns:24px minmax(0,1.4fr) 1fr auto;align-items:center;gap:8px;padding:6px 8px;border-radius:10px;background:var(--surface2)}
+.rk-est-l li.top{background:linear-gradient(90deg,rgba(249,214,0,.35),var(--surface2))}
+.rk-est-p{font-weight:800;color:var(--muted);text-align:center}
+.rk-est-n{font-weight:600;font-size:13px;min-width:0;overflow:hidden}
+.rk-est-n small{display:block;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rk-est-n small i{font-style:normal;margin-right:6px}
+.rk-est-b{height:8px;border-radius:6px;background:var(--line);overflow:hidden}
+.rk-est-b i{display:block;height:100%;background:linear-gradient(90deg,#F4B400,#F9D600);border-radius:6px}
+.rk-est-e{font-size:15px;color:var(--accent-ink);white-space:nowrap}
+.rk-mini{color:var(--yellow);font-weight:700}
+.rk-estim{display:inline-block;margin-top:4px;color:var(--accent-ink);font-weight:600}
