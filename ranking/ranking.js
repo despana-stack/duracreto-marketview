@@ -168,7 +168,9 @@
   function pintarEstrellas() {
     const pan = raiz.querySelector('[data-est-panel]'), lista = D.estrellas || [], pts = D.puntos || [5, 3, 1], max = Math.max(1, ...lista.map(x => x.e)), anio = (mesHoy || D.mes).slice(0, 4);
     const med = l => l === 1 ? '🥇' : l === 2 ? '🥈' : '🥉';
-    pan.innerHTML = `<div class="rk-est-h"><b>Estrellas ${anio}</b><small>Cada mes cerrado: 1.<sup>er</sup> lugar ⭐${pts[0]} · 2.º ⭐${pts[1]} · 3.º ⭐${pts[2]}. Al cierre de diciembre gana quien más acumule.</small></div>` +
+    pan.innerHTML = `<div class="rk-est-h"><b>Estrellas ${anio}</b><small>Cada mes cerrado suma estrellas a los tres primeros:</small>
+      <div class="rk-est-reglas"><span><i>🥇</i>1.º lugar<b>${pts[0]} ★</b></span><span><i>🥈</i>2.º lugar<b>${pts[1]} ★</b></span><span><i>🥉</i>3.º lugar<b>${pts[2]} ★</b></span></div>
+      <small>Al cierre de diciembre gana quien más estrellas acumule.</small></div>` +
       (lista.length ? `<ol class="rk-est-l">${lista.map((x, i) => `<li class="${i === 0 ? 'top' : ''}"><span class="rk-est-p">${i + 1}</span><span class="rk-est-n">${esc(x.n)}<small>${x.meses.map(m => `<i title="${MES[+m[0].slice(5, 7) - 1]}">${med(m[1])}${MES[+m[0].slice(5, 7) - 1].slice(0, 3)}</i>`).join('')}</small></span><span class="rk-est-b"><i style="width:${Math.round(x.e / max * 100)}%"></i></span><b class="rk-est-e">★ ${x.e}</b></li>`).join('')}</ol>`
         : '<p class="rk-nota">Todavía no hay meses cerrados con ranking.</p>') +
       '<p class="rk-pie">Meses sin meta cargada: se usó como referencia la meta actual de cada asesor.</p>';

@@ -150,3 +150,9 @@
 .rk-est-e{font-size:15px;color:var(--accent-ink);white-space:nowrap}
 .rk-mini{color:var(--yellow);font-weight:700}
 .rk-estim{display:inline-block;margin-top:4px;color:var(--accent-ink);font-weight:600}
+
+.rk-est-h{gap:6px}
+.rk-est-reglas{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:2px 0}
+.rk-est-reglas span{display:flex;flex-direction:column;align-items:center;gap:2px;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:8px 4px;font-size:12px;color:var(--muted);font-weight:600}
+.rk-est-reglas i{font-style:normal;font-size:22px;line-height:1}
+.rk-est-reglas b{font-size:17px;color:var(--accent-ink)}
