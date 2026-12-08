@@ -3,7 +3,7 @@
  * Datos: ctx.api('proyectos.cargar') → apps-script/Proyectos.gs. El servidor decide qué se ve:
  *   editor y visualizador reciben todos los proyectos; el asesor, solo los suyos; el rol area no tiene acceso.
  *   Escriben (guardar, estado) solo el editor, o el asesor en lo suyo. El visualizador nunca.
- * Pantalla: listado (filtros, tarjetas de totales, tabla ordenable, totales por mes, CSV) y formulario con líneas de producto
+ * Pantalla: listado (filtros, tarjetas de totales, tabla ordenable, totales por mes, resumen en PDF, clientes de SAP) y formulario con líneas de producto
  *   (concreto, bloques, agregados, prefabricados) y su reparto por mes.
  * Reparto (mismas curvas que proyPesos_ en Proyectos.gs): editar un mes lo fija y reparte la diferencia entre los meses
  *   siguientes no fijados (si no hay, entre los demás libres), proporcional a la curva; nunca se tocan los meses anteriores
@@ -342,14 +342,14 @@ function pintar() {
       <p class="kpi-nota">${esc(rangoTxt)} · según los filtros</p>
     </section>
 
+    ${avisoSAP()}
     <div class="acc-lista">
-      <button type="button" class="mv-btn" data-accion="csv-proyectos">${IC_DESCARGA}Proyectos (CSV)</button>
-      <button type="button" class="mv-btn" data-accion="csv-lineas">${IC_DESCARGA}Líneas (CSV)</button>
+      <button type="button" class="mv-btn" data-accion="pdf">${IC_DESCARGA}Descargar resumen (PDF)</button>
     </div>
 
     <div class="tabla-w">
       <table class="tabla">
-        <thead><tr>${th('cliente', 'Cliente / Proyecto')}${D.esAsesor ? '' : th('asesor', 'Asesor')}${th('zona', 'Zona')}${th('estado', 'Estado')}${th('productos', 'Productos')}${th('rango', 'En el rango', 'num')}${th('inicio', 'Inicio')}${th('act', 'Actualizado')}</tr></thead>
+        <thead><tr>${th('cliente', 'Cliente / Proyecto')}${D.esAsesor ? '' : th('asesor', 'Asesor')}${th('estado', 'Estado')}${th('productos', 'Productos')}${th('rango', 'En el rango', 'num')}${th('inicio', 'Inicio')}${th('act', 'Actualizado')}</tr></thead>
         <tbody>${rows.length ? rows.slice(0, V.max || 150).map(fila).join('') : `<tr><td colspan="8" class="vacio">${D.proyectos.length ? 'Ningún proyecto con estos filtros.' : 'Aún no hay proyectos registrados.'}</td></tr>`}</tbody>
       </table>
     </div>
@@ -413,9 +413,8 @@ function fila(r) {
   const p = r.p, ek = estadoK(p.estado), abierto = V.abierto === p.id;
   const negs = [...new Set((p.lineas || []).map(l => l.neg))];
   return `<tr class="fila${abierto ? ' abierta' : ''}" data-abrir="${esc(p.id)}" tabindex="0">
-      <td class="c-cli" data-l="Proyecto"><div class="cc">${pinSvg(ek, segK(p), esAprox(p), 24)}<div><b>${esc(p.proyecto || 'Sin nombre')}</b><small>${esc(p.cliente || '')} · ${esc(p.id)}</small></div></div></td>
+      <td class="c-cli" data-l="Cliente"><div class="cc">${pinSvg(ek, segK(p), esAprox(p), 24)}<div><b>${esc(p.cliente || 'Sin cliente')}${p.sap ? `<span class="sap-ok" title="En SAP: ${esc(p.sap)}">SAP</span>` : ''}</b><small>${esc(p.proyecto || 'Sin nombre')} · ${esc(p.id)}</small></div></div></td>
       ${D.esAsesor ? '' : `<td data-l="Asesor">${esc(p.asesor || '—')}</td>`}
-      <td data-l="Zona">${esc(p.zona || '—')}</td>
       <td data-l="Estado"><span class="chip"><i class="e-${ek}"></i>${estadoN(ek)}</span></td>
       <td data-l="Productos" class="c-prod">${negs.map(n => icoNeg(n, 18)).join('')}</td>
       <td data-l="En el rango" class="num c-rango">${textoRango(r.r)}</td>
@@ -433,6 +432,7 @@ function detalle(p) {
     </div>`;
   }).join('');
   return `<div class="det">
+    <div class="det-sap">${p.sap ? `Cliente en SAP: <b>${esc(p.sap)}</b>${p.sapCod ? ' · ' + esc(p.sapCod) : ''}` : '<span class="nota">Cliente aún sin vincular a SAP.</span>'}${ed && p.cliente ? ` <button type="button" class="btn ghost" data-sap-cli="${esc(p.id)}">${p.sap ? 'Cambiar' : 'Buscar en SAP'}</button>` : ''}</div>
     <div class="det-datos">${[p.segmento, p.planta ? 'Planta ' + String(p.planta).replace(/^Duracreto\s*-\s*Planta\s*/i, '') : '', p.comp ? 'Competencia: ' + p.comp : '', p.notas].filter(Boolean).map(t => `<span>${esc(t)}</span>`).join('')}</div>
     ${lineas}
     ${(p.lineas || []).some(l => l.desdeFila) ? '<p class="nota">Datos tomados de la fila del proyecto (aún sin líneas guardadas).</p>' : ''}
@@ -454,27 +454,129 @@ function totalesPorMes(rows) {
     <tbody>${negs.map(n => `<tr><th>${icoNeg(n, 16)}${NEG[n].n} <small>${NEG[n].u}</small></th>${ks.map(m => `<td>${t[n][m] ? fmt(t[n][m]) : ''}</td>`).join('')}<td><b>${fmt(ks.reduce((a, m) => a + (t[n][m] || 0), 0))}</b></td></tr>`).join('')}</tbody></table></div>`;
 }
 
-/* ---------- CSV (UTF-8 con BOM para Excel) ---------- */
-function csv(nombre, filasCsv) {
-  const txt = filasCsv.map(r => r.map(v => { const s = String(v == null ? '' : v); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',')).join('\r\n');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob(['﻿' + txt], { type: 'text/csv;charset=utf-8' }));
-  a.download = nombre + '-' + new Date().toISOString().slice(0, 10) + '.csv';
-  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+/* ---------- Resumen en PDF de lo filtrado (reemplaza los CSV, Diego 08/12/2026) ---------- */
+function textoFiltros() {
+  const out = [];
+  if (F.q) out.push('Búsqueda: «' + F.q + '»');
+  RAIZ.querySelectorAll('select[data-f]').forEach(sel => {
+    if (!sel.value) return;
+    const lab = sel.closest('label'), t = lab ? lab.querySelector('span').textContent : sel.dataset.f;
+    out.push(t + ': ' + (sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : sel.value));
+  });
+  if (F.estados.size) out.push('Estado: ' + [...F.estados].map(estadoN).join(', '));
+  return out;
 }
-function csvProyectos() {
-  const rows = ordenar(filas()), r = [['ID', 'Cliente', 'Proyecto', 'Asesor', 'Zona', 'País', 'Segmento', 'Estado', 'Competidor', 'Negocios', 'Inicio', 'Plazo (meses)',
-    'Concreto m³ (rango)', 'Bloques u (rango)', 'Agregados m³ (rango)', 'Prefabricados u (rango)', 'Actualizado']];
-  rows.forEach(x => { const p = x.p; r.push([p.id, p.cliente, p.proyecto, p.asesor, p.zona, p.pais, p.segmento, estadoN(estadoK(p.estado)), p.comp, [...new Set((p.lineas || []).map(l => NEG[l.neg].n))].join(' / '), p.mes, p.plazo, x.r.concreto, x.r.bloques, x.r.agregados, x.r.prefabricados, p.act]); });
-  csv('proyectos', r);
+async function descargarPdf(b) {
+  const rows = ordenar(filas()), tot = { concreto: 0, bloques: 0, agregados: 0, prefabricados: 0 };
+  rows.forEach(r => NEGS.forEach(n => { tot[n] += r.r[n]; }));
+  const ks = mesesSel(), t = {}; NEGS.forEach(n => { t[n] = {}; });
+  rows.forEach(r => (r.p.lineas || []).filter(lineaEnFiltro).forEach(l => ks.forEach(m => { t[l.neg][m] = (t[l.neg][m] || 0) + (Number(l.m[m]) || 0); })));
+  const negsT = NEGS.filter(n => ks.some(m => t[n][m]));
+  const cols = ['Cliente / Proyecto'].concat(D.esAsesor ? [] : ['Asesor'], ['Estado', 'En el rango', 'Inicio', 'Actualizado']);
+  const envio = {
+    titulo: D.esAsesor ? 'Mis proyectos' : 'Proyectos', quien: miNombre() || (CTX && CTX.usuario.nombre) || '',
+    rango: textoMeses(), filtros: textoFiltros(),
+    kpis: [{ t: 'Proyectos con movimiento', v: fmt(rows.filter(r => r.hay).length), u: 'de ' + fmt(rows.length) + ' filtrados' }].concat(NEGS.map(n => ({ t: NEG[n].n, v: fmt(tot[n]), u: NEG[n].u === 'u' ? 'unidades' : 'm³' }))),
+    cols,
+    filas: rows.map(r => {
+      const p = r.p, rango = NEGS.filter(n => r.r[n] > 0).map(n => NEG[n].n + ' ' + fmt(r.r[n]) + ' ' + NEG[n].u).join(' · ') || '—';
+      return [(p.cliente || 'Sin cliente') + (p.sap && norm(p.sap) !== norm(p.cliente) ? ' (SAP: ' + p.sap + ')' : '') + '\n' + (p.proyecto || '') + ' · ' + p.id]
+        .concat(D.esAsesor ? [] : [p.asesor || '—'], [estadoN(estadoK(p.estado)) + (p.comp ? ' · ' + p.comp : ''), rango, fmtMes(p.mes), p.act || '—']);
+    }),
+    totales: negsT.length ? { cab: ['Negocio'].concat(ks.map(fmtMesCorto), ['Total']), filas: negsT.map(n => [NEG[n].n + ' (' + NEG[n].u + ')'].concat(ks.map(m => t[n][m] ? fmt(t[n][m]) : ''), [fmt(ks.reduce((a, m) => a + (t[n][m] || 0), 0))])) } : null
+  };
+  const txt = b.innerHTML; b.disabled = true; b.textContent = 'Generando PDF…';
+  try {
+    const r = await CTX.api('proyectos.leerPdf', envio, { tiempo: 90 });
+    const bin = atob(r.pdf), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })); a.download = r.nombre || 'Proyectos.pdf';
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  } catch (e) { aviso('No se pudo generar el PDF: ' + ((e && e.message) || e), 'error'); }
+  finally { b.disabled = false; b.innerHTML = txt; }
 }
-function csvLineas() {
-  const ks = mesesSel();
-  const r = [['ID línea', 'ID proyecto', 'Cliente', 'Proyecto', 'Asesor', 'Estado', 'Negocio', 'Categoría / producto', 'Unidad', 'Total', 'Inicio', 'Plazo (meses)', 'En el rango'].concat(ks.map(fmtMes))];
-  ordenar(filas()).forEach(x => (x.p.lineas || []).filter(lineaEnFiltro).forEach(l => {
-    r.push([l.id || '(sin guardar)', x.p.id, x.p.cliente, x.p.proyecto, x.p.asesor, estadoN(estadoK(x.p.estado)), NEG[l.neg].n, l.cat, NEG[l.neg].u, l.total, l.mes, l.plazo, enRango(l)].concat(ks.map(m => l.m[m] || '')));
-  }));
-  csv('proyectos-lineas', r);
+
+/* ---------- Cliente en SAP (ProyectosClientes.gs) ----------
+   El cliente se registra con el nombre que el asesor quiera. Pasados SAP_DIAS días se le pregunta con qué razón social se factura
+   en SAP; si responde «todavía no está en SAP», se vuelve a preguntar a los SAP_REPREGUNTAR días. Se aplica a todos sus proyectos de ese cliente. */
+const SAP_DIAS = 7, SAP_REPREGUNTAR = 30;
+const diasDesde = f => { const m = String(f || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? Math.floor((Date.now() - new Date(+m[1], +m[2] - 1, +m[3], 12)) / 864e5) : 9999; };
+const creadoEl = p => { const m = String(p.hist || '').match(/\d{4}-\d{2}-\d{2}/); return m ? m[0] : (p.act || ''); };
+function pendientesSAP() {
+  if (!D || !D.registrar) return [];
+  const g = new Map();
+  D.proyectos.forEach(p => {
+    if (!p.cliente || p.sap || !puedeEditar(p) || estadoK(p.estado) === 'perdido') return;
+    if (diasDesde(creadoEl(p)) < SAP_DIAS) return;
+    if (p.sapRev && diasDesde(p.sapRev) < SAP_REPREGUNTAR) return;
+    const k = norm(p.cliente); if (V.sapLuego && V.sapLuego.has(k)) return;
+    if (!g.has(k)) g.set(k, { cliente: p.cliente, n: 0 }); g.get(k).n++;
+  });
+  return [...g.values()].sort((a, b) => b.n - a.n || a.cliente.localeCompare(b.cliente, 'es'));
+}
+function avisoSAP() {
+  const l = pendientesSAP(); if (!l.length) return '';
+  return `<div class="sap-aviso mv-card"><div><b>${l.length === 1 ? '1 cliente' : l.length + ' clientes'} sin vincular a SAP</b><span>Indique con qué nombre se factura cada uno en SAP. Así podremos comparar lo que proyecta con lo que se factura.</span></div><button type="button" class="mv-btn primario" data-accion="sap-vincular">Vincular ahora</button></div>`;
+}
+/** Diálogo: busca la razón social en SAP. → {sap, codigo} · {noEsta: true} · 'luego' · null (cerrar) */
+function pedirClienteSAP(cliente, n, pos, de) {
+  flotantes();
+  return new Promise(res => {
+    const dlg = FP.dlg; let lista = [], tq = 0, pedido = 0;
+    dlg.innerHTML = `<div class="dlg-c sap-dlg" role="dialog" aria-modal="true" aria-labelledby="proy-sap-t">
+      ${de > 1 ? `<span class="nota">${pos} de ${de}</span>` : ''}
+      <h3 id="proy-sap-t">¿Cómo se llama «${esc(cliente)}» en SAP?</h3>
+      <p class="nota">Busque la razón social con la que se le factura${n > 1 ? ` (se aplica a sus ${n} proyectos de este cliente)` : ''}.</p>
+      <input type="search" id="proy-sap-q" class="mv-input" value="${esc(cliente)}" placeholder="Nombre o parte del nombre" autocomplete="off">
+      <div id="proy-sap-res" class="sap-res"><p class="nota">Buscando…</p></div>
+      <div class="fila-b sap-pie"><button type="button" class="mv-btn" id="proy-sap-no">Todavía no está en SAP</button><span style="flex:1"></span>
+        <button type="button" class="btn ghost" id="proy-sap-luego">${de > 1 ? 'Saltar' : 'Después'}</button>${de > 1 ? '<button type="button" class="btn ghost" id="proy-sap-x">Cerrar</button>' : ''}</div></div>`;
+    dlg.hidden = false;
+    const q = $('sap-q'), out = $('sap-res');
+    const fin = v => { dlg.hidden = true; dlg.innerHTML = ''; document.removeEventListener('keydown', esc1); res(v); };
+    const esc1 = e => { if (e.key === 'Escape') fin(null); };
+    const buscar = async () => {
+      const t = q.value.trim(), yo = ++pedido;
+      if (t.length < 2) { out.innerHTML = '<p class="nota">Escriba al menos 2 letras.</p>'; return; }
+      out.innerHTML = '<p class="nota">Buscando…</p>';
+      try { lista = (await CTX.api('proyectos.buscarClienteSAP', { texto: t }, { tiempo: 90 })) || []; }
+      catch (e) { if (yo === pedido) out.innerHTML = `<p class="nota">No se pudo buscar en SAP: ${esc((e && e.message) || e)}</p>`; return; }
+      if (yo !== pedido) return;
+      out.innerHTML = lista.length ? lista.map((c, i) => `<button type="button" class="sap-r" data-i="${i}"><b>${esc(c.n)}</b><small>${[c.c, c.u ? 'última compra: ' + c.u : ''].filter(Boolean).map(esc).join(' · ')}</small></button>`).join('')
+        : '<p class="nota">No aparece. Pruebe con otra parte del nombre (la razón social suele ser distinta al nombre comercial). Solo aparecen clientes que han comprado este año.</p>';
+    };
+    document.addEventListener('keydown', esc1);
+    dlg.onclick = e => {
+      if (e.target === dlg) { fin(null); return; }
+      const r = e.target.closest('.sap-r'); if (r) { const c = lista[Number(r.dataset.i)]; if (c) fin({ sap: c.n, codigo: c.c || '' }); }
+    };
+    q.oninput = () => { clearTimeout(tq); tq = setTimeout(buscar, 400); };
+    $('sap-no').onclick = () => fin({ noEsta: true });
+    $('sap-luego').onclick = () => fin('luego');
+    if ($('sap-x')) $('sap-x').onclick = () => fin(null);
+    q.focus(); q.select(); buscar();
+  });
+}
+/** Aplica la respuesta a todos los proyectos de ese cliente que el usuario puede cambiar (en pantalla y en el servidor). */
+function guardarSAP(cliente, r) {
+  const hoy = hoyISO(), k = norm(cliente); let n = 0;
+  D.proyectos.forEach(p => {
+    if (norm(p.cliente) !== k || !puedeEditar(p)) return;
+    p.sapRev = hoy; if (!r.noEsta) { p.sap = r.sap; p.sapCod = r.codigo || ''; } n++;
+  });
+  CTX.enviar('proyectos.vincularSAP', { cliente, sap: r.sap || '', codigo: r.codigo || '', noEsta: !!r.noEsta }, { alListo: avisarCambio });
+  aviso(r.noEsta ? `Listo: le volveremos a preguntar por «${cliente}» más adelante.` : `«${cliente}» quedó vinculado a ${r.sap}${n > 1 ? ` (${n} proyectos)` : ''}.`);
+}
+async function vincularPendientes() {
+  const l = pendientesSAP();
+  for (let i = 0; i < l.length; i++) {
+    const r = await pedirClienteSAP(l[i].cliente, l[i].n, i + 1, l.length);
+    if (r === null) break;
+    if (r === 'luego') { (V.sapLuego = V.sapLuego || new Set()).add(norm(l[i].cliente)); continue; }
+    guardarSAP(l[i].cliente, r);
+  }
+  quieto(pintar);
 }
 
 /* ---------- eventos del listado ---------- */
@@ -506,8 +608,15 @@ function eventosLista() {
       if (a === 'tm') { V.tm = !V.tm; pintar(); return; }
       if (a === 'ver-filtros') { V.verFiltros = !V.verFiltros; pintar(); return; }
       if (a === 'limpiar') { Object.assign(F, { q: '', asesor: '', zona: '', seg: '', prod: '' }); F.estados.clear(); pintar(); return; }
-      if (a === 'csv-proyectos') { csvProyectos(); return; }
-      if (a === 'csv-lineas') { csvLineas(); return; }
+      if (a === 'pdf') { descargarPdf(b); return; }
+      if (a === 'sap-vincular') { vincularPendientes(); return; }
+      if (b.dataset.sapCli) {
+        const pr = p(b.dataset.sapCli); if (!pr) return;
+        const n = D.proyectos.filter(x => norm(x.cliente) === norm(pr.cliente) && puedeEditar(x)).length;
+        const r = await pedirClienteSAP(pr.cliente, n, 1, 1);
+        if (r && r !== 'luego') { guardarSAP(pr.cliente, r); quieto(pintar); }
+        return;
+      }
       if (b.dataset.todos) { F.estados.clear(); pintar(); return; }
       if (b.dataset.est) {
         // Misma regla que el mapa: primer toque deja solo ese; los siguientes suman; tocar uno seleccionado lo quita;
@@ -655,9 +764,9 @@ function abrirFormulario(p) {
   flotantes();
   FP.p = p; FP.lugares = [];
   FP.d = p ? { id: p.id, cliente: p.cliente || '', proyecto: p.proyecto || '', tipo: segK(p), ref: p.ref || '', lat: p.lat, lng: p.lng,
-      estado: estadoN(estadoK(p.estado)), comp: p.comp || '', notas: p.notas || '', asesor: p.asesor || '',
+      estado: estadoN(estadoK(p.estado)), comp: p.comp || '', notas: p.notas || '', asesor: p.asesor || '', sap: p.sap || '', sapCod: p.sapCod || '',
       lineas: (p.lineas || []).map(l => ({ id: l.id || '', neg: l.neg, cat: l.cat || '', prod: l.prod || '', total: l.total, mes: l.mes, plazo: l.plazo, m: Object.assign({}, l.m), fij: new Set(l.fij || []) })) }
-    : { cliente: '', proyecto: '', tipo: '', ref: '', lat: null, lng: null, estado: 'Perspectiva', comp: '', notas: '', asesor: D.editaTodo ? (D.miAsesor || '') : D.oficina ? (D.nombreOficina || 'Oficina') : miNombre(), lineas: [nuevaLinea('concreto')] };
+    : { cliente: '', proyecto: '', tipo: '', ref: '', lat: null, lng: null, estado: 'Perspectiva', comp: '', notas: '', sap: '', sapCod: '', asesor: D.editaTodo ? (D.miAsesor || '') : D.oficina ? (D.nombreOficina || 'Oficina') : miNombre(), lineas: [nuevaLinea('concreto')] };
   if (FP.d.estado === 'Sin estado') FP.d.estado = 'Perspectiva';
   if (!FP.d.lineas.length) FP.d.lineas.push(nuevaLinea('concreto'));
   pintarFormulario();
@@ -682,6 +791,7 @@ function pintarFormulario() {
   FP.el.innerHTML = `<div class="drawer-h"><h2>${FP.p ? 'Actualizar proyecto' : 'Registrar proyecto'}</h2><button type="button" class="btn ghost" data-fp="cerrar" aria-label="Cerrar">✕</button></div>
     <div class="fp-sec"><span class="lbl"><em>1</em>Proyecto</span>
       <div class="fld"><label for="proy-fp-cliente">Cliente</label><input type="text" class="mv-input" id="proy-fp-cliente" list="proy-fp-clientes" value="${esc(d.cliente)}" placeholder="${deOficina ? 'Elija o escriba la empresa' : 'Empresa o persona'}" autocomplete="off"><datalist id="proy-fp-clientes">${clientes.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
+      <div class="sap-fp" id="proy-fp-sap">${sapForm(d)}</div>
       <div class="fld"><label for="proy-fp-proyecto">Nombre del proyecto</label><input type="text" class="mv-input" id="proy-fp-proyecto" value="${esc(d.proyecto)}" placeholder="Ej. Torre Los Álamos, bodega en Choloma"></div>
       <span class="lbl2">Tipo de proyecto</span>
       <div class="tipos">${TIPOS.map(k => `<button type="button" class="tipo" data-fp-tipo="${k}" aria-pressed="${d.tipo === k}">${icoSeg(k, 28)}${SEG_CORTO[k]}</button>`).join('')}</div>
@@ -707,6 +817,10 @@ function pintarFormulario() {
     <span class="err" id="proy-fp-err"></span>
     <div class="fp-pie">${FP.p ? `<button type="button" class="mv-btn" data-fp="eliminar" style="margin-right:auto;color:var(--bad);border-color:var(--bad)">Eliminar</button>` : ''}<button type="button" class="mv-btn" data-fp="cerrar">Cancelar</button><button type="button" class="mv-btn primario" data-fp="guardar">${FP.p ? 'Guardar cambios' : 'Registrar proyecto'}</button></div>`;
   pintarLineas();
+}
+function sapForm(d) {
+  return d.sap ? `<span>En SAP: <b>${esc(d.sap)}</b></span><button type="button" class="btn ghost" data-fp="sap">Cambiar</button><button type="button" class="btn ghost" data-fp="sap-quitar" aria-label="Quitar">✕</button>`
+    : `<button type="button" class="btn ghost" data-fp="sap">¿Ya está en SAP? Buscar su razón social</button>`;
 }
 function opcionesCatalogo(sel) {
   const fam = {};
@@ -896,6 +1010,16 @@ async function clicFormulario(ev) {
   }
   const a = b.dataset.fp;
   if (a === 'cerrar') { cerrarFormulario(); return; }
+  if (a === 'sap' || a === 'sap-quitar') {
+    leerForm();
+    if (a === 'sap') {
+      if (!d.cliente) { aviso('Escriba primero el cliente.'); return; }
+      const r = await pedirClienteSAP(d.cliente, 1, 1, 1);
+      if (!r || r === 'luego' || r.noEsta) return;
+      d.sap = r.sap; d.sapCod = r.codigo || '';
+    } else { d.sap = ''; d.sapCod = ''; }
+    $('fp-sap').innerHTML = sapForm(d); return;
+  }
   if (a === 'eliminar') { if (FP.p) eliminarProyecto(FP.p, true); return; }
   if (a === 'buscar') {
     const t = $('fp-ref').value.trim(); if (t.length < 3) { aviso('Escriba al menos 3 letras de la dirección.'); return; }
@@ -933,13 +1057,13 @@ async function clicFormulario(ev) {
     // Se ve guardado al instante; el envío va en la cola (en orden) y el servidor confirma después.
     const nuevo = !FP.p, idLocal = nuevo ? tmp() : d.id;
     const lineas = d.lineas.map(l2 => { const m = {}; R.meses(l2).forEach(k => { m[k] = Number(l2.m[k]) || 0; }); return { id: l2.id || tmp(), neg: l2.neg, cat: l2.cat, prod: l2.prod, total: Number(l2.total), mes: l2.mes, plazo: Number(l2.plazo), m, fij: [...l2.fij] }; });
-    const envio = { cliente: d.cliente, proyecto: d.proyecto, tipo: d.tipo, ref: d.ref, lat: d.lat, lng: d.lng, estado: d.estado, comp: d.estado === 'Ganado' ? '' : d.comp, notas: d.notas,
+    const envio = { cliente: d.cliente, proyecto: d.proyecto, tipo: d.tipo, ref: d.ref, lat: d.lat, lng: d.lng, estado: d.estado, comp: d.estado === 'Ganado' ? '' : d.comp, notas: d.notas, sap: d.sap || '', sapCod: d.sapCod || '',
       asesor: D.editaTodo ? d.asesor : undefined, lineas };
     const base = FP.p || {};
     const movio = d.lat != null && (base.lat !== d.lat || base.lng !== d.lng);
     const pl = Object.assign(base, {
       id: idLocal, cliente: d.cliente, proyecto: d.proyecto, segmento: SEG_LARGO[d.tipo] || base.segmento, ref: d.ref, lat: d.lat, lng: d.lng,
-      estado: d.estado, comp: envio.comp, notas: d.notas, act: hoyISO(),
+      estado: d.estado, comp: envio.comp, notas: d.notas, act: hoyISO(), sap: d.sap || '', sapCod: d.sapCod || '', sapRev: d.sap && d.sap !== base.sap ? hoyISO() : base.sapRev,
       asesor: D.editaTodo ? d.asesor : (base.asesor || (D.oficina ? (D.nombreOficina || 'Oficina') : miNombre())),
       aprox: movio ? 'No – marcada en el mapa' : (d.lat == null ? 'Sí – por la dirección escrita' : base.aprox),
       mes: lineas.map(l => l.mes).sort()[0] || base.mes,
