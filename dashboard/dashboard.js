@@ -212,8 +212,15 @@
   /** Meses del rango que tienen meta cargada. */
   const mesesConMeta = () => X.mesesVal.filter(m => !X.pend.has(m.k)).map(m => m.k);
   function metaUnidad(u, ks) {
-    if (hayPersona() && !hayPlanta()) return null;                    // la meta por unidad no se reparte por asesor
     if (!ks.length) return null;
+    if (hayPersona() && !hayPlanta()) {                                 // con filtro de asesor: sus metas por categoría (Hoja de metas)
+      const set = new Set(ks), as = asesoresSel(); let l = 0, c = 0, hay = false;
+      D.metas.asesores.forEach(f => {
+        const fl = (f[4] && f[4][u]) || 0, fc = (f[3] && f[3][u]) || 0;
+        if (set.has(f[0]) && as.has(f[1]) && (fl || fc)) { l += fl; c += fc; hay = true; }
+      });
+      return hay ? { lps: l, cant: c } : null;
+    }
     const set = new Set(ks); let l = 0, c = 0, hay = false;
     D.metas.filas.forEach(f => { if (set.has(f[0]) && f[1] === u && (!hayPlanta() || est.plantas.indexOf(f[2]) >= 0)) { l += f[3]; c += f[4]; hay = true; } });
     return hay ? { lps: l, cant: c } : null;
@@ -262,9 +269,14 @@
   const PF = () => (D && D.proyFija && D.proyFija.filas) ? D.proyFija : null;
   function mesFijo(k, opc) { const p = PF(), m = X.ms[k]; return !!(p && p.meses.indexOf(k) >= 0 && m && !m.cerrado && !hayPlanta() && !(opc && opc.planta)); }
   const hayFijo = ks => (ks || X.mesesVal.map(m => m.k)).some(k => mesFijo(k));
+  /** Proyección fija por asesor × unidad, nunca menor que lo ya facturado en esa misma celda (Diego, 07/12/2026). */
   function proyFija(opc, ks) {
-    const p = PF(), set = new Set(ks), as = asesoresSel(), us = usDe(opc), i = vol() ? 3 : 4; let t = 0;
-    p.filas.forEach(f => { if (set.has(f[0]) && (!us || us.has(f[1])) && (!as || as.has(f[2])) && (!opc || !opc.asesor || f[2] === opc.asesor)) t += f[i]; });
+    const p = PF(), set = new Set(ks), as = asesoresSel(), us = usDe(opc), i = vol() ? 3 : 4, j = vol() ? 5 : 4, g = {};
+    const ok = (u, a) => (!us || us.has(u)) && (!as || as.has(a)) && (!opc || !opc.asesor || a === opc.asesor);
+    const celda = k => g[k] || (g[k] = { p: 0, f: 0 });
+    p.filas.forEach(f => { if (set.has(f[0]) && ok(f[1], f[2])) celda(f[1] + '|' + f[2]).p += f[i]; });
+    D.fact.forEach(f => { if (set.has(f[0]) && ok(f[1], f[3])) celda(f[1] + '|' + f[3]).f += f[j]; });
+    let t = 0; Object.keys(g).forEach(k => { t += Math.max(g[k].p, g[k].f); });
     return t;
   }
   /** Proyección de cierre de unos meses: la fija donde aplica; en los demás, facturado + ganado por facturar + 30 % en negociación. */
@@ -461,7 +473,7 @@
       ${kpi('Perspectivas ganadas', fv(vol() ? fu.ganado : g.total), nGan + ' · ' + fv(vol() ? fu.nego : R.nego.total) + ' en negociación', '', cerrado ? 'gris' : '',
         'Proyectos en estado Ganado de MarketView: volumen × precio promedio de la zona (concreto: Norte L 3,405.86 y Centro Sur L 3,891.80 del Forecast; las demás unidades usan su precio de referencia). Las perspectivas en negociación todavía no se cuentan como ganadas.')}
       ${hayFijo() ? kpi('Proyección de cierre', fv(pro), 'Proyección de Gerencia Comercial al ' + esc(D.proyFija.fecha_txt), '', '',
-        'Solo en diciembre: proyección fija de Gerencia Comercial (Excel de Daniel Cárcamo del ' + D.proyFija.fecha_txt + '): volumen proyectado por asesor y unidad × precio promedio de la zona del Forecast. No se le suma lo facturado ni las perspectivas. Servicios adicionales = 7 % del concreto proyectado. Con filtro de planta se usa la fórmula normal.')
+        'Solo en diciembre: proyección fija de Gerencia Comercial (Excel de Daniel Cárcamo del ' + D.proyFija.fecha_txt + '): volumen proyectado por asesor y unidad × precio promedio de la zona del Forecast. No se le suma lo facturado ni las perspectivas, pero nunca queda por debajo de lo ya facturado en cada asesor y unidad. Servicios adicionales = 7 % del concreto proyectado. Con filtro de planta se usa la fórmula normal.')
         : kpi('Proyección de cierre', fv(pro), cerrado ? 'Mes cerrado: facturado final' : 'Facturado ' + fv(fu.fact) + ' + ganado por facturar ' + fv(fu.porFact) + ' + 30 % en negociación ' + fv(fu.negoProb || 0), '', '',
         'Proyección = facturado + ganado por facturar + 30 % de lo que está en negociación. Ganado por facturar: los proyectos en estado Ganado de MarketView con volumen en el mes (volumen × precio promedio), menos la parte del mes que ya corrió, porque esa ya debería estar en lo facturado. En negociación: proyectos en estado Perspectiva con volumen en el mes; se suma el 30 %. En un mes cerrado la proyección es el facturado.')}
     </section>`;

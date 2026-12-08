@@ -1,7 +1,7 @@
 // Duracreto MarketView — service worker. Permite instalar la app y abrirla rápido. Nunca guarda datos del servidor
 // (los datos guardados en el dispositivo los maneja core.js en IndexedDB, por usuario, y se borran al cerrar sesión).
 // Al publicar cambios en archivos de la app, sube VERSION en core.js y aquí (deben coincidir).
-const VERSION = '2.1.10';
+const VERSION = '2.1.11';
 const CACHE = 'marketview-' + VERSION;
 const APP = ['./', 'index.html', 'core.css', 'core.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png', 'icons/logo-claro.png', 'icons/logo-oscuro.png',
