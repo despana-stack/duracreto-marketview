@@ -21,7 +21,7 @@
   const NOM_U = { 'Servicios de Concreto': 'Servicios adicionales', 'Otros / sin meta': 'Otros' };   // solo lo que se muestra (Diego, 05/12/2026)
   const nomU = u => NOM_U[u] || u;
   const FACTOR_NEGO = 0.3;   // proyección de cierre: + 30 % de lo que está en negociación (Diego, 05/12/2026)
-  const UM = { 'Concreto': 'm³', 'Servicios de Concreto': 'm³', 'Bloques': 'unid', 'Prefabricados Menores': 'unid', 'Tuberías': 'unid', 'Agregados': 'm³', 'Prefabricados Mayores': 'unid' };
+  const UM = { 'Concreto': 'm³', 'Servicios de Concreto': 'm³', 'Bloques': 'unid', 'Prefabricados Menores': 'unid', 'Tuberías': 'unid', 'Agregados': 'm³', 'Prefabricados Mayores': 'ml' };
 
   let raiz = null, C = null, P = null, D = null, generacion = 0, cargando = false, tBusca = 0, tAncho = 0, ro = null;
   const memo = new Map();                       // paquetes por rango, solo en memoria (se vacía con «Actualizar»)
