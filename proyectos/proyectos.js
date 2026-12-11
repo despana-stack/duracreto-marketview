@@ -187,6 +187,7 @@ function aplicar(d, info) {
   if (d.mesActual) R.hoy = d.mesActual;
   if (!F.meses.size) F.meses.add(R.hoy);
   if (vivo() && (!FP.el || FP.el.hidden)) quieto(pintar);
+  if (vivo() && d.revisar && d.revisar.length && !V.revVisto && (!FP.el || FP.el.hidden)) { V.revVisto = true; setTimeout(abrirRevision, 400); }
 }
 /** Redibuja sin mover la pantalla (conserva el desplazamiento de la página y de la tabla). */
 function quieto(fn) {
@@ -342,7 +343,7 @@ function pintar() {
       <p class="kpi-nota">${esc(rangoTxt)} · según los filtros</p>
     </section>
 
-    ${avisoSAP()}
+    ${avisoRevisar()}${avisoSAP()}
     <div class="acc-lista">
       <button type="button" class="mv-btn" data-accion="pdf">${IC_DESCARGA}Descargar resumen (PDF)</button>
     </div>
@@ -499,6 +500,51 @@ async function descargarPdf(b) {
   finally { b.disabled = false; b.innerHTML = txt; }
 }
 
+/* ---------- Revisión de proyectos archivados por la limpieza (ProyectosRevision.gs, 11/12/2026) ----------
+   Cada asesor decide uno a uno: «Devolver» (vuelve a su lista) o «Dejar archivado». Se abre sola una vez por sesión. */
+function avisoRevisar() {
+  const l = (D && D.revisar) || []; if (!l.length) return '';
+  return `<div class="sap-aviso rev-aviso mv-card"><div><b>${l.length === 1 ? '1 proyecto suyo se archivó' : l.length + ' proyectos suyos se archivaron'} por no tener volumen desde este mes</b><span>Revise si alguno sigue vivo: lo devuelve a su lista con un toque.</span></div><button type="button" class="mv-btn primario" data-accion="revisar">Revisar</button></div>`;
+}
+function abrirRevision() {
+  flotantes();
+  const dlg = FP.dlg, hechos = {};
+  let devolvio = false;
+  const fila = x => {
+    const h = hechos[x.id];
+    return `<li data-rev="${esc(x.id)}"><div><b>${esc(x.cliente || 'Sin cliente')}</b><small>${esc(x.proyecto || '')} · ${esc(x.id)}${x.estado ? ' · ' + esc(x.estado) : ''}</small></div>
+      ${h ? `<span class="rev-ok">${h === 'dev' ? 'Devuelto a su lista' : h === 'arch' ? 'Queda archivado' : esc(h)}</span>`
+        : `<span class="rev-b"><button type="button" class="mv-btn primario" data-rev-dev="${esc(x.id)}">Devolver</button><button type="button" class="mv-btn" data-rev-arch="${esc(x.id)}">Dejar archivado</button></span>`}</li>`;
+  };
+  const pintarDlg = () => {
+    const l = D.revisar || [];
+    dlg.innerHTML = `<div class="dlg-c rev-dlg" role="dialog" aria-modal="true" aria-labelledby="proy-rev-t"><h3 id="proy-rev-t">Proyectos archivados por falta de volumen</h3>
+      <p class="nota">No tenían volumen de ${esc(fmtMes(R.hoy))} en adelante. Si alguno sigue vivo, devuélvalo y actualice sus meses.</p>
+      <ul class="rev-l">${l.map(fila).join('')}</ul>
+      <div class="fila-b" style="justify-content:flex-end"><button type="button" class="mv-btn" id="proy-rev-x">Cerrar</button></div></div>`;
+    dlg.hidden = false;
+    $('rev-x').onclick = cerrar;
+  };
+  const cerrar = () => {
+    dlg.hidden = true; dlg.innerHTML = '';
+    D.revisar = (D.revisar || []).filter(x => !hechos[x.id] || /^No se pudo/.test(hechos[x.id]));
+    quieto(pintar); if (devolvio) { avisarCambio(); refrescar(); }
+  };
+  dlg.onclick = async e => {
+    if (e.target === dlg) { cerrar(); return; }
+    const b = e.target.closest('[data-rev-dev],[data-rev-arch]'); if (!b) return;
+    const id = b.dataset.revDev || b.dataset.revArch, dev = !!b.dataset.revDev;
+    b.closest('.rev-b').innerHTML = '<span class="nota">Guardando…</span>';
+    try {
+      const r = await CTX.api('proyectos.revisarArchivado', { id, devolver: dev }, { tiempo: 60 });
+      hechos[id] = dev ? 'dev' : 'arch'; if (dev) devolvio = true;
+      if (r && r.datos && dev) { const rev = D.revisar; D = r.datos; D.revisar = rev; }
+    } catch (err) { hechos[id] = 'No se pudo: ' + ((err && err.message) || err); }
+    pintarDlg();
+  };
+  pintarDlg();
+}
+
 /* ---------- Cliente en SAP (ProyectosClientes.gs) ----------
    El cliente se registra con el nombre que el asesor quiera. Pasados SAP_DIAS días se le pregunta con qué razón social se factura
    en SAP; si responde «todavía no está en SAP», se vuelve a preguntar a los SAP_REPREGUNTAR días. Se aplica a todos sus proyectos de ese cliente. */
@@ -612,6 +658,7 @@ function eventosLista() {
       if (a === 'limpiar') { Object.assign(F, { q: '', asesor: '', zona: '', seg: '', prod: '' }); F.estados.clear(); pintar(); return; }
       if (a === 'pdf') { descargarPdf(b); return; }
       if (a === 'sap-vincular') { vincularPendientes(); return; }
+      if (a === 'revisar') { abrirRevision(); return; }
       if (b.dataset.sapCli) {
         const pr = p(b.dataset.sapCli); if (!pr) return;
         const n = D.proyectos.filter(x => norm(x.cliente) === norm(pr.cliente) && puedeEditar(x)).length;
