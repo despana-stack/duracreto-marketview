@@ -68,7 +68,7 @@
       <div class="rk-barra"><div class="rk-filtros" role="tablist" aria-label="Medir por">
         <button role="tab" data-f="meta">% de su meta</button>
         <button role="tab" data-f="contado">Contado vs crédito</button>
-      </div><button class="rk-btn-est" data-estrellas aria-expanded="false">⭐ Estrellas del año</button></div>
+      </div><button class="rk-btn-est" data-estrellas aria-expanded="false">🏅 Medallas</button></div>
       <section class="rk-est" data-est-panel hidden></section>
       <p class="rk-nota" data-nota></p>
       <section class="rk-podio" aria-label="Podio" data-podio></section>
@@ -81,7 +81,7 @@
     };
     raiz.querySelector('[data-estrellas]').onclick = () => {
       const pan = raiz.querySelector('[data-est-panel]'), b = raiz.querySelector('[data-estrellas]'), abre = pan.hidden;
-      pan.hidden = !abre; b.setAttribute('aria-expanded', String(abre)); if (abre) pintarEstrellas();
+      pan.hidden = !abre; b.setAttribute('aria-expanded', String(abre)); if (abre) pintarMedallas();
     };
     raiz.querySelector('[data-mes-sel]').onchange = e => cambiarMes(e.target.value);
     raiz.querySelector('[data-pista]').onclick = e => { const c = e.target.closest('[data-n]'); if (c && c.dataset.elige) elegir(c.dataset.n); };
@@ -135,9 +135,9 @@
       }
       c.className = 'rk-carril t-' + v.t + (f.yo ? ' yo' : '') + (i === 0 ? ' lider' : '');
       if (puede(f.n)) { c.dataset.elige = '1'; c.title = 'Toque para elegir su vehículo'; } else { delete c.dataset.elige; c.removeAttribute('title'); }
-      c.querySelector('.rk-pos').textContent = i + 1;
+      c.querySelector('.rk-pos').textContent = filtro === 'meta' && i < 3 && f.pct > 0 ? MEDALLA[i] : i + 1;   // podio del mes en curso
       c.querySelector('.rk-pct').textContent = fmtV(f);
-      const sub = c.querySelector('.rk-sub'), est = estrellasDe(f.n); sub.innerHTML = (est ? `<span class="rk-mini">★ ${est}</span> ` : '') + esc(String(f.z || '').replace(/^Zona /, ''));
+      const sub = c.querySelector('.rk-sub'), med = medallasDe(f.n); sub.innerHTML = (med ? `<span class="rk-mini">${med}</span> ` : '') + esc(String(f.z || '').replace(/^Zona /, ''));
       const veh = c.querySelector('.rk-veh'); if (f.l != null) veh.dataset.l = L(f.l) + ' de ' + L(f.meta); else delete veh.dataset.l;   // solo gerencia, al pasar el mouse
       pista.appendChild(c);
     });
@@ -159,21 +159,23 @@
     q('[data-pie]').innerHTML = `Puntos según lo facturado en SAP${D.corte ? ' al ' + esc(D.corte.slice(8, 10)) + ' de ' + MES[mes] : ''}, sin fletes. ${D.elegir ? 'Toque ' + (D.elegir === 'todos' ? 'un carril' : 'su carril') + ' para cambiar de vehículo. ' : ''}<span class="rk-cred">Íconos: Twemoji (CC BY 4.0), Noto Emoji (Apache 2.0) y Fluent Emoji (MIT)</span>`;
   }
 
-  /* Estrellas del año: 1.er lugar del mes 5 ★, 2.º 3 ★, 3.º 1 ★ (solo meses cerrados). */
-  function estrellasDe(nombre) {
-    const t = String(nombre).toLowerCase().split(/\s+/)[0];
-    const x = (D.estrellas || []).find(e => e.n === nombre) || (D.estrellas || []).find(e => { const a = e.n.toLowerCase().split(/\s+/); return a[0] === t && nombre.toLowerCase().split(/\s+/).slice(1).some(w => a.slice(1).map(z => z.normalize('NFD').replace(/[\u0300-\u036f]/g, '')).indexOf(w.normalize('NFD').replace(/[\u0300-\u036f]/g, '')) >= 0); });
-    return x ? x.e : 0;
+  /* Medallas (desde diciembre 2026): en cada mes cerrado, 1.º oro, 2.º plata, 3.º bronce, con lo alcanzado de su meta. */
+  const MEDALLA = ['🥇', '🥈', '🥉'];
+  const sinTilde = t => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  function medallasDe(nombre) {
+    const t = sinTilde(nombre).split(/\s+/), l = D.medallas || [];
+    const x = l.find(e => e.n === nombre) || l.find(e => { const a = sinTilde(e.n).split(/\s+/); return a[0] === t[0] && t.slice(1).some(w => a.slice(1).indexOf(w) >= 0); });
+    return x ? [['oro', 0], ['plata', 1], ['bronce', 2]].filter(k => x[k[0]]).map(k => MEDALLA[k[1]] + (x[k[0]] > 1 ? '×' + x[k[0]] : '')).join(' ') : '';
   }
-  function pintarEstrellas() {
-    const pan = raiz.querySelector('[data-est-panel]'), lista = D.estrellas || [], pts = D.puntos || [5, 3, 1], max = Math.max(1, ...lista.map(x => x.e)), anio = (mesHoy || D.mes).slice(0, 4);
-    const med = l => l === 1 ? '🥇' : l === 2 ? '🥈' : '🥉';
-    pan.innerHTML = `<div class="rk-est-h"><b>Estrellas ${anio}</b><small>Cada mes cerrado suma estrellas a los tres primeros:</small>
-      <div class="rk-est-reglas"><span><i>🥇</i>1.º lugar<b>${pts[0]} ★</b></span><span><i>🥈</i>2.º lugar<b>${pts[1]} ★</b></span><span><i>🥉</i>3.º lugar<b>${pts[2]} ★</b></span></div>
-      <small>Al cierre de diciembre gana quien más estrellas acumule.</small></div>` +
-      (lista.length ? `<ol class="rk-est-l">${lista.map((x, i) => `<li class="${i === 0 ? 'top' : ''}"><span class="rk-est-p">${i + 1}</span><span class="rk-est-n">${esc(x.n)}<small>${x.meses.map(m => `<i title="${MES[+m[0].slice(5, 7) - 1]}">${med(m[1])}${MES[+m[0].slice(5, 7) - 1].slice(0, 3)}</i>`).join('')}</small></span><span class="rk-est-b"><i style="width:${Math.round(x.e / max * 100)}%"></i></span><b class="rk-est-e">★ ${x.e}</b></li>`).join('')}</ol>`
-        : '<p class="rk-nota">Todavía no hay meses cerrados con ranking.</p>') +
-      '<p class="rk-pie">Meses sin meta cargada: se usó como referencia la meta actual de cada asesor.</p>';
+  function pintarMedallas() {
+    const pan = raiz.querySelector('[data-est-panel]'), lista = D.medallas || [], desde = D.medallasDesde || '2026-12';
+    const vivo = D.mes === (mesHoy || D.mes) ? D.filas.slice().sort((a, b) => b.pct - a.pct).filter(f => f.pct > 0).slice(0, 3) : [];
+    pan.innerHTML = `<div class="rk-est-h"><b>Medallas desde ${MES[+desde.slice(5, 7) - 1]} ${desde.slice(0, 4)}</b><small>Cada mes, con lo alcanzado de su meta:</small>
+      <div class="rk-est-reglas"><span><i>🥇</i>1.º lugar<b>Oro</b></span><span><i>🥈</i>2.º lugar<b>Plata</b></span><span><i>🥉</i>3.º lugar<b>Bronce</b></span></div>
+      <small>Las medallas se entregan al cerrar el mes.</small></div>` +
+      (lista.length ? `<ol class="rk-est-l">${lista.map((x, i) => `<li class="${i === 0 ? 'top' : ''}"><span class="rk-est-p">${i + 1}</span><span class="rk-est-n">${esc(x.n)}<small>${x.meses.map(m => `<i title="${MES[+m[0].slice(5, 7) - 1]}">${MEDALLA[m[1] - 1]}${MES[+m[0].slice(5, 7) - 1].slice(0, 3)}</i>`).join('')}</small></span><b class="rk-est-e">${medallasDe(x.n)}</b></li>`).join('')}</ol>`
+        : '<p class="rk-nota">Todavía no se ha cerrado ningún mes con medallas.</p>') +
+      (vivo.length ? `<p class="rk-nota"><b>Así va el podio de este mes:</b> ${vivo.map((f, i) => MEDALLA[i] + ' ' + esc(f.n)).join(' · ')}</p>` : '');
   }
 
   async function cambiarMes(m) {

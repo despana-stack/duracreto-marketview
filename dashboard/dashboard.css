@@ -385,3 +385,7 @@
 .dash-det-c li span{display:inline}
 .dash-det-c li small{color:var(--muted);margin-left:4px}
 .dash-det-c li b{float:right;font-weight:600;margin-left:8px}
+
+/* Aviso de carga al cambiar el rango (11/12/2026) */
+.dash-chip-carga{position:sticky;top:8px;z-index:30;margin:0 auto 10px;width:max-content;max-width:92%;display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:var(--fg,#12130F);color:var(--bg,#fff);font-size:13px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+.dash-yo{display:inline-flex;align-items:center;min-height:38px;font-weight:700}

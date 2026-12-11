@@ -112,14 +112,15 @@
     return C.api(forzar ? 'dashboard.refrescar' : 'dashboard.cargar', args, { tiempo: 90 });
   }
   /** Pide el rango; si el servidor aún está armando meses cerrados (incompleto), vuelve a pedir hasta que estén. */
+  let otraCarga = null;                            // pedido que llegó mientras otro cargaba: se atiende al terminar
   async function cargar(forzar, silencioso) {
-    if (cargando) return;
+    if (cargando) { otraCarga = { forzar: !!forzar || !!(otraCarga && otraCarga.forzar), silencioso: !!silencioso && !(otraCarga && !otraCarga.silencioso) }; return; }
     cargando = true;
     ajustarMesGraf();
     const gen = generacion, btn = raiz && raiz.querySelector('[data-acc="actualizar"]');
     if (btn) { btn.disabled = true; btn.classList.add('girando'); }
     if (!D) esqueleto();
-    else if (!silencioso) raiz.classList.add('dash-ocupado');
+    else if (!silencioso) { raiz.classList.add('dash-ocupado'); chipCarga('Cargando ' + rangoTxt() + '…'); }
     try {
       const clave = claveRango();
       let paquete = !forzar && memo.get(clave);
@@ -141,10 +142,21 @@
       if (D) { C.aviso(e.message || 'No se pudo actualizar.', 'error'); raiz.classList.remove('dash-ocupado'); }
       else if (e.codigo === 'permiso') pantallaSinAcceso(e.message); else pantallaError(e);
     } finally {
-      if (gen === generacion) { cargando = false; if (raiz) raiz.classList.remove('dash-ocupado'); const b = raiz && raiz.querySelector('[data-acc="actualizar"]'); if (b) { b.disabled = false; b.classList.remove('girando'); } }
+      if (gen === generacion) { cargando = false; chipCarga(''); if (raiz) raiz.classList.remove('dash-ocupado');
+        if (otraCarga) { const o = otraCarga; otraCarga = null; if (o.forzar || claveRango() !== (P && P._clave)) setTimeout(() => cargar(o.forzar, o.silencioso), 0); } const b = raiz && raiz.querySelector('[data-acc="actualizar"]'); if (b) { b.disabled = false; b.classList.remove('girando'); } }
     }
   }
+  /** Aviso fijo «Cargando…» arriba del Dashboard mientras llega un rango nuevo ('' lo quita). */
+  function chipCarga(t) {
+    if (!raiz) return;
+    let el = raiz.querySelector('.dash-chip-carga');
+    if (!t) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement('div'); el.className = 'dash-chip-carga'; el.setAttribute('role', 'status'); raiz.prepend(el); }
+    el.innerHTML = '<span class="mv-giro"></span> ' + esc(t);
+  }
   function avisoProgreso(d) {
+    chipCarga('Preparando meses anteriores… faltan ' + d.incompleto.faltan.length);
+    if (D) return;
     const el = raiz && raiz.querySelector('.dash-progreso');
     const texto = 'Preparando meses anteriores… faltan ' + d.incompleto.faltan.length;
     if (el) el.textContent = texto; else if (raiz) { const e = raiz.querySelector('.dash-cargando'); if (e) e.innerHTML = '<span class="mv-giro"></span> <span class="dash-progreso">' + esc(texto) + '</span>'; else C.aviso(texto); }
@@ -154,6 +166,7 @@
     P = paquete;
     if (d.nogo) { D = d; pantallaNoGo(d); return; }
     D = d;
+    if (D.yo) { est.asesores = [D.yo]; est.zona = ''; est.plantas = []; }   // Dashboard personal: siempre solo el asesor
     if (forzar) memo.clear();
     // el servidor puede haber ajustado el rango (límites o copia guardada): se adopta
     if (D.rango) {
@@ -174,7 +187,7 @@
     X.mesesVal = X.mesesRango.filter(m => !m.pendiente);
   }
   const hayPlanta = () => est.plantas.length > 0;
-  const hayPersona = () => !!est.zona || est.asesores.length > 0;
+  const hayPersona = () => !!(D && D.yo) || !!est.zona || est.asesores.length > 0;   // D.yo: Dashboard personal del asesor
   /** Asesores permitidos por zona y selección (null = todos). */
   function asesoresSel() {
     if (!hayPersona()) return null;
@@ -425,13 +438,13 @@
         <div class="dash-fc dash-fc-meses"><span class="dash-fl">Período</span>
           <div class="dash-meses"><select class="mv-input" data-f="desde" aria-label="Desde">${opcionesMes(est.desde, min, max)}</select><span>a</span><select class="mv-input" data-f="hasta" aria-label="Hasta">${opcionesMes(est.hasta, min, max)}</select></div>
           <div class="dash-rap">${rapidos.map(r => `<button type="button" class="dash-chip" data-acc="rapido" data-v="${r[0]}" aria-pressed="${est.preset === r[0]}">${esc(r[1])}</button>`).join('')}</div></div>
-        <div class="dash-fc"><span class="dash-fl">Planta</span>
+        ${D.yo ? `<div class="dash-fc"><span class="dash-fl">Asesor</span><span class="dash-yo">${esc(D.yo)}</span></div>` : `<div class="dash-fc"><span class="dash-fl">Planta</span>
           <button type="button" class="mv-input dash-sel" data-acc="pop" data-v="planta" aria-expanded="${est.pop === 'planta'}">${resumenSel(est.plantas, 'Todas las plantas', 'plantas')}</button>
           <div class="dash-pop"${est.pop === 'planta' ? '' : ' hidden'}>${popPlantas()}<button type="button" class="dash-lnk" data-acc="limpiar-pl">Quitar selección</button></div></div>
         <div class="dash-fc"><span class="dash-fl">Zona</span>${seg('zona', [{ v: '', n: 'Todas' }, { v: 'norte', n: 'Norte' }, { v: 'centrosur', n: 'Centro Sur' }], est.zona, 'Zona')}</div>
         <div class="dash-fc"><span class="dash-fl">Asesor</span>
           <button type="button" class="mv-input dash-sel" data-acc="pop" data-v="asesor" aria-expanded="${est.pop === 'asesor'}">${resumenSel(est.asesores, 'Todos los asesores', 'asesores')}</button>
-          <div class="dash-pop"${est.pop === 'asesor' ? '' : ' hidden'}>${popAsesores()}<button type="button" class="dash-lnk" data-acc="limpiar-as">Quitar selección</button></div></div>
+          <div class="dash-pop"${est.pop === 'asesor' ? '' : ' hidden'}>${popAsesores()}<button type="button" class="dash-lnk" data-acc="limpiar-as">Quitar selección</button></div></div>`}
         <div class="dash-fc"><span class="dash-fl">Vista</span>${seg('vista', [{ v: 'L', n: 'Lempiras' }, { v: 'V', n: 'Volumen' }], est.vista, 'Vista')}</div>
         <div class="dash-fc dash-fc-lim"><button type="button" class="dash-lnk" data-acc="limpiar"${act || est.preset !== 'mes' ? '' : ' disabled'}>Limpiar filtros</button></div>
       </div>${unid}</section>`;
@@ -518,7 +531,7 @@
     const otros = filasU['Otros / sin meta'];
     if (otros && (otros.fact || otros.ganado)) cuerpo.push(`<div class="dash-grp gris" role="rowgroup"><div class="dash-gh">OTROS</div>${filaUnidad('Otros / sin meta', otros)}</div>`);
     const tot = vol() ? '' : filaUnidad('TOTAL', R.total, 'tot');
-    const ritmoTxt = X.mesesVal.length ? (todosCerrados() ? 'Mes cerrado: ritmo esperado 100 %' : (() => { const m = X.mesesVal.filter(x => !x.cerrado && !x.futuro).pop(); return m && m.ritmo_al ? 'Ritmo esperado al cierre del ' + fechaCorta(m.ritmo_al) + ': ' + fp(R.ritmo) : 'Ritmo esperado: ' + fp(R.ritmo); })()) : '';
+    const ritmoTxt = X.mesesVal.length ? (todosCerrados() ? 'Mes cerrado: ritmo esperado 100 %' : (() => { const m = X.mesesVal.filter(x => !x.cerrado && !x.futuro).pop(); return m && m.ritmo_al ? 'Ritmo esperado al ' + fechaCorta(m.ritmo_al) + ': ' + fp(R.ritmo) : 'Ritmo esperado: ' + fp(R.ritmo); })()) : '';
     const sinMeta = R.pendientes.length && R.ksMeta.length ? `<p class="dash-nota">Meta de ${esc(pendTxt(R.pendientes))} pendiente de cargar; el cumplimiento y el estatus usan solo los meses con meta.</p>` : '';
     return `<section class="mv-card dash-sec dash-un" aria-label="Unidades de negocio">
       ${cab('Unidades de negocio', esc(ritmoTxt) + (ritmoTxt ? ' · ' : '') + (hayFijo() ? 'Proyección de diciembre: la de Gerencia Comercial (' + esc(D.proyFija.fecha_txt) + ')' : 'Proyección = facturado + ganado por facturar + 30 % en negociación') + ' · toque una unidad para ver el detalle' + infoI('Ganado por facturar = lo ganado del mes × (1 − ritmo esperado): lo ganado se va facturando mientras corre el mes y solo se suma la parte que falta. A eso se suma el 30 % de lo que está en negociación (estado Perspectiva) para el mes. En un mes cerrado la proyección es el facturado. Ritmo esperado = horas hábiles transcurridas ÷ horas hábiles del mes (lunes a viernes 9 h, sábado 4 h, domingo 0). Estatus: cumplimiento ÷ ritmo esperado (100 % o más En ritmo; 85 % o más En riesgo).') + (vol() ? ' · Volumen' : ''))}
@@ -825,8 +838,8 @@
       ${seccionKpis(R)}
       <div class="dash-fila dash-f-un">${seccionUnidades(R)}</div>
       <div class="dash-fila dash-f-gr">${seccionGrafico()}${seccionEstados()}</div>
-      <div class="dash-fila dash-f-rk">${seccionRanking(R)}</div>
-      <div class="dash-fila dash-f-pl">${seccionPlantas(R)}${seccionNotas()}</div>
+      ${D.yo ? '' : `<div class="dash-fila dash-f-rk">${seccionRanking(R)}</div>
+      <div class="dash-fila dash-f-pl">${seccionPlantas(R)}${seccionNotas()}</div>`}
       ${seccionProyectos()}
       <p class="dash-pie">Facturado: SAP (directo) · Perspectivas: Proyectos de MarketView · Metas: Forecast Comercial</p>
     </div><div class="dash-panel" hidden></div></div>`;
@@ -856,7 +869,7 @@
   /** Después de cambiar algo de los filtros: si cambió el rango de meses hay que pedir datos; si no, solo se vuelve a calcular. */
   function filtrosCambiaron(rangoNuevo) {
     guardarFiltros();
-    if (rangoNuevo) { est.pagina = 0; pintarFiltros(); cargar(false, true); }
+    if (rangoNuevo) { est.pagina = 0; pintarFiltros(); cargar(false); }
     else { est.pagina = 0; pintar(); }
   }
   function fijarRango(d, h, preset) {

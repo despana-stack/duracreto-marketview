@@ -164,7 +164,7 @@ const R = {
 
 /* ---------- estado del módulo ---------- */
 let CTX = null, RAIZ = null, D = null, refrescando = null;
-const V = { visible: true, sucio: false, cargado: 0, abierto: '', tm: false, orden: { col: 'rango', dir: -1 } };
+const V = { visible: true, sucio: false, cargado: 0, abierto: '', tm: false, orden: { col: 'act', dir: -1 } };   // por defecto: el más reciente primero (pedido de los asesores, 11/12/2026)
 const F = { q: '', asesor: '', zona: '', seg: '', prod: '', estados: new Set(), meses: new Set() };   // meses: 'AAAA-MM' elegidos (por defecto, el mes en curso)
 const FP = { p: null, d: null, map: null, marca: null, lugares: [], el: null, scrim: null, dlg: null };
 const vivo = () => !!(RAIZ && RAIZ.isConnected);
@@ -427,7 +427,7 @@ function detalle(p) {
   const lineas = (p.lineas || []).map(l => {
     const ks = mesesDe(l.mes, l.plazo), max = Math.max(1, ...ks.map(k => Number(l.m[k]) || 0));
     return `<div class="dl">
-      <div class="dl-h">${icoNeg(l.neg, 18)}<b>${NEG[l.neg].n}${l.cat ? ' · ' + esc(l.cat) : ''}</b><span>${fmt(l.total)} ${NEG[l.neg].u} · ${fmtMes(l.mes)} · ${l.plazo} ${l.plazo === 1 ? 'mes' : 'meses'}</span></div>
+      <div class="dl-h">${icoNeg(l.neg, 18)}<b>${NEG[l.neg].n}${l.cat ? ' · ' + esc(l.cat) : ''}</b><span>${fmt(l.total)} ${NEG[l.neg].u} · ${fmtMes(l.mes)} · ${l.plazo} ${l.plazo === 1 ? 'mes' : 'meses'}</span><span class="pend${pendiente(l) ? '' : ' cero'}">Pendiente: <b>${fmt(pendiente(l))} ${NEG[l.neg].u}</b> desde ${fmtMes(R.hoy)}</span></div>
       <div class="barras">${ks.map(k => `<div class="b${F.meses.has(k) ? ' en' : ''}" title="${fmtMes(k)}: ${fmt(l.m[k] || 0)} ${NEG[l.neg].u}"><i style="height:${Math.max(2, (Number(l.m[k]) || 0) / max * 100)}%"></i><span>${fmtMesCorto(k)}</span></div>`).join('')}</div>
     </div>`;
   }).join('');
@@ -444,6 +444,8 @@ function detalle(p) {
       ${ed ? `<button type="button" class="mv-btn primario" data-editar="${esc(p.id)}">Editar</button>` : ''}
     </div></div>`;
 }
+/** Volumen aún pendiente de una línea: lo de este mes en adelante. */
+function pendiente(l) { let s = 0; Object.keys(l.m || {}).forEach(k => { if (k >= R.hoy) s += Number(l.m[k]) || 0; }); return s; }
 function totalesPorMes(rows) {
   const ks = mesesSel();
   const t = {}; NEGS.forEach(n => { t[n] = {}; });
@@ -619,11 +621,9 @@ function eventosLista() {
       }
       if (b.dataset.todos) { F.estados.clear(); pintar(); return; }
       if (b.dataset.est) {
-        // Misma regla que el mapa: primer toque deja solo ese; los siguientes suman; tocar uno seleccionado lo quita;
-        // si quedan todos los visibles, vuelve a «todos».
-        const k = b.dataset.est, todas = [...b.parentElement.querySelectorAll('[data-est]')].map(x => x.dataset.est);
-        if (F.estados.has(k)) F.estados.delete(k); else F.estados.add(k);
-        if (todas.every(x => F.estados.has(x))) F.estados.clear();
+        // Un estado a la vez (pedido de los asesores, 11/12/2026): tocar otro lo cambia; tocar el elegido vuelve a «todos».
+        const k = b.dataset.est, ya = F.estados.has(k) && F.estados.size === 1;
+        F.estados.clear(); if (!ya) F.estados.add(k);
         pintar(); return;
       }
       if (b.dataset.editar) { abrirFormulario(p(b.dataset.editar)); return; }
@@ -678,44 +678,48 @@ document.addEventListener('keydown', ev => {
   cerrarFormulario();
 });
 
-/* Diálogo para elegir el competidor */
+/* Competidor: se escribe y se busca en la lista (datalist); si coincide con uno conocido se usa su nombre exacto. */
+const compCanon = t => { t = String(t || '').trim(); const c = (D.competidores || []).find(x => norm(x) === norm(t)); return c || t; };
+/* Diálogo para elegir el competidor (con buscador) */
 function pedirCompetidor(actual) {
   flotantes();
   return new Promise(res => {
     const comps = D.competidores || [], dlg = FP.dlg;
     dlg.innerHTML = `<div class="dlg-c" role="dialog" aria-modal="true" aria-labelledby="proy-dlg-t"><h3 id="proy-dlg-t">¿Con qué competidor está?</h3>
-      <select id="proy-dlg-sel" class="mv-input"><option value="">Elija el competidor</option>${comps.map(c => `<option${norm(c) === norm(actual) ? ' selected' : ''}>${esc(c)}</option>`).join('')}<option value="__otro">Otro (escribir)</option></select>
-      <input type="text" id="proy-dlg-otro" class="mv-input" placeholder="Nombre del competidor" hidden>
+      <input type="search" id="proy-dlg-sel" class="mv-input" list="proy-dlg-comps" value="${esc(actual || '')}" placeholder="Escriba para buscar el competidor" autocomplete="off">
+      <datalist id="proy-dlg-comps">${comps.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+      <span class="nota">Si no está en la lista, escriba el nombre y se agrega.</span>
       <span class="err" id="proy-dlg-err"></span>
       <div class="fila-b" style="justify-content:flex-end"><button type="button" class="mv-btn" id="proy-dlg-no">Cancelar</button><button type="button" class="mv-btn primario" id="proy-dlg-ok">Guardar</button></div></div>`;
     dlg.hidden = false;
-    const sel = $('dlg-sel'), otro = $('dlg-otro');
-    sel.onchange = () => { otro.hidden = sel.value !== '__otro'; if (!otro.hidden) otro.focus(); };
+    const sel = $('dlg-sel');
     const fin = v => { dlg.hidden = true; dlg.innerHTML = ''; document.removeEventListener('keydown', esc1); res(v); };
     const esc1 = e => { if (e.key === 'Escape') fin(null); };
     document.addEventListener('keydown', esc1);
     dlg.onclick = e => { if (e.target === dlg) fin(null); };
+    const ok = () => { const v = compCanon(sel.value); if (!v) { $('dlg-err').textContent = 'Escriba el competidor.'; return; } fin(v); };
     $('dlg-no').onclick = () => fin(null);
-    $('dlg-ok').onclick = () => { const v = sel.value === '__otro' ? otro.value.trim() : sel.value; if (!v) { $('dlg-err').textContent = 'Elija o escriba el competidor.'; return; } fin(v); };
-    sel.focus();
+    $('dlg-ok').onclick = ok;
+    sel.onkeydown = e => { if (e.key === 'Enter') ok(); };
+    sel.focus(); sel.select();
   });
 }
 /* ---------- Eliminar un proyecto (p. ej. duplicado) ----------
    No se borra: el servidor lo pasa a la pestaña «Proyectos – archivo» con quién, cuándo y por qué. */
-const MOTIVOS_BAJA = ['Duplicado', 'Registrado por error', 'Cancelado / ya no se hará', 'Otro'];
+const MOTIVOS_BAJA = ['Proyecto finalizado', 'Duplicado', 'Registrado por error', 'Cancelado / ya no se hará', 'Otro'];   // finalizado → «Proyectos – terminados»
 function pedirMotivoBaja(pr) {
   flotantes();
   return new Promise(res => {
     const dlg = FP.dlg;
-    dlg.innerHTML = `<div class="dlg-c" role="alertdialog" aria-modal="true" aria-labelledby="proy-baja-t"><h3 id="proy-baja-t">Eliminar «${esc(pr.proyecto || pr.id)}»</h3>
-      <p class="nota">${esc(pr.cliente || '')}${pr.cliente ? ' · ' : ''}${esc(pr.id)}. Dejará de aparecer en su lista y en el mapa.</p>
+    dlg.innerHTML = `<div class="dlg-c" role="alertdialog" aria-modal="true" aria-labelledby="proy-baja-t"><h3 id="proy-baja-t">Quitar «${esc(pr.proyecto || pr.id)}» de la lista</h3>
+      <p class="nota">${esc(pr.cliente || '')}${pr.cliente ? ' · ' : ''}${esc(pr.id)}. Dejará de aparecer en su lista y en el mapa. Si ya terminó, elija «Proyecto finalizado»: pasa al histórico de terminados.</p>
       <label class="fld"><span>Motivo</span><select id="proy-baja-mot" class="mv-input"><option value="">Elija el motivo</option>${MOTIVOS_BAJA.map(m => `<option>${m}</option>`).join('')}</select></label>
       <input type="text" id="proy-baja-nota" class="mv-input" placeholder="Opcional: ¿cuál es el proyecto que se queda?" hidden>
       <span class="err" id="proy-baja-err"></span>
       <div class="fila-b" style="justify-content:flex-end"><button type="button" class="mv-btn" id="proy-baja-no">Cancelar</button><button type="button" class="mv-btn primario" id="proy-baja-si" style="background:var(--bad);border-color:var(--bad);color:#fff">Eliminar</button></div></div>`;
     dlg.hidden = false;
     const sel = $('baja-mot'), nota = $('baja-nota');
-    sel.onchange = () => { nota.hidden = !sel.value || sel.value === 'Registrado por error'; nota.placeholder = sel.value === 'Duplicado' ? 'Opcional: ¿cuál es el proyecto que se queda?' : sel.value === 'Otro' ? 'Escriba el motivo' : 'Opcional: comentario'; };
+    sel.onchange = () => { const fz = sel.value === 'Proyecto finalizado', si = $('baja-si'); si.textContent = fz ? 'Marcar finalizado' : 'Eliminar'; si.style.background = si.style.borderColor = fz ? 'var(--ok)' : 'var(--bad)'; nota.hidden = !sel.value || sel.value === 'Registrado por error'; nota.placeholder = sel.value === 'Duplicado' ? 'Opcional: ¿cuál es el proyecto que se queda?' : sel.value === 'Otro' ? 'Escriba el motivo' : 'Opcional: comentario'; };
     const fin = v => { dlg.hidden = true; dlg.innerHTML = ''; document.removeEventListener('keydown', esc1); res(v); };
     const esc1 = e => { if (e.key === 'Escape') fin(null); };
     document.addEventListener('keydown', esc1);
@@ -736,7 +740,7 @@ async function eliminarProyecto(pr, desdeFormulario) {
   D.proyectos = D.proyectos.filter(x => x !== pr);
   if (V.abierto === pr.id) V.abierto = '';
   if (desdeFormulario) cerrarFormulario(); else quieto(pintar);
-  aviso(`Se eliminó «${pr.proyecto || pr.id}».`);
+  aviso(r0.motivo === 'Proyecto finalizado' ? `«${pr.proyecto || pr.id}» pasó a proyectos terminados.` : `Se eliminó «${pr.proyecto || pr.id}».`);
   CTX.enviar('proyectos.eliminar', () => { const id = real(pr.id); return /^TMP-/.test(id) ? null : { id, motivo: r0.motivo, nota: r0.nota }; }, { alListo: avisarCambio });
 }
 /* Confirmación simple (sí / no) */
@@ -804,7 +808,7 @@ function pintarFormulario() {
     </div>
     <div class="fp-sec"><span class="lbl"><em>3</em>Estado</span>
       <div class="estados4">${estados.map(e => `<button type="button" data-fp-estado="${e}" aria-pressed="${d.estado === e}"><i class="e-${estadoK(e)}"></i>${e}</button>`).join('')}</div>
-      <div class="fld" id="proy-fp-comp-w" ${d.estado === 'Competencia' ? '' : 'hidden'}><label for="proy-fp-comp">¿Con qué competidor?</label><select class="mv-input" id="proy-fp-comp"><option value="">Elija el competidor</option>${(D.competidores || []).map(c => `<option${norm(c) === norm(d.comp) ? ' selected' : ''}>${esc(c)}</option>`).join('')}${d.comp && !(D.competidores || []).some(c => norm(c) === norm(d.comp)) ? `<option selected>${esc(d.comp)}</option>` : ''}<option value="__otro">Otro (escribir)</option></select><input type="text" class="mv-input" id="proy-fp-comp-otro" placeholder="Nombre del competidor" hidden></div>
+      <div class="fld" id="proy-fp-comp-w" ${d.estado === 'Competencia' ? '' : 'hidden'}><label for="proy-fp-comp">¿Con qué competidor?</label><input type="search" class="mv-input" id="proy-fp-comp" list="proy-fp-comps" value="${esc(d.comp)}" placeholder="Escriba para buscar el competidor" autocomplete="off"><datalist id="proy-fp-comps">${(D.competidores || []).map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
       ${D.editaTodo ? `<div class="fld"><label for="proy-fp-asesor">Asesor</label><select class="mv-input" id="proy-fp-asesor"><option value="">Sin asesor asignado</option>${asesores.map(a => `<option${norm(a) === norm(d.asesor) ? ' selected' : ''}>${esc(a)}</option>`).join('')}${d.asesor && !asesores.some(a => norm(a) === norm(d.asesor)) ? `<option selected>${esc(d.asesor)}</option>` : ''}</select></div>` : ''}
     </div>
     ${D.oficina && !D.editaTodo ? `<p class="nota" style="margin:-4px 0 0">Se registra como proyecto de <b>Oficina</b> (sin asesor).</p>` : ''}
@@ -880,12 +884,12 @@ function leerForm() {
   const d = FP.d, v = id => { const e = $(id); return e ? e.value : ''; };
   d.cliente = v('fp-cliente').trim(); d.proyecto = v('fp-proyecto').trim(); d.ref = v('fp-ref').trim(); d.notas = v('fp-notas').trim();
   if ($('fp-asesor')) d.asesor = v('fp-asesor');
-  const sel = v('fp-comp'); d.comp = sel === '__otro' ? v('fp-comp-otro').trim() : sel;
+  d.comp = compCanon(v('fp-comp'));
   return d;
 }
 async function cambioFormulario(ev) {
   const t = ev.target;
-  if (t.id === 'proy-fp-comp') { $('fp-comp-otro').hidden = t.value !== '__otro'; return; }
+  if (t.id === 'proy-fp-comp') return;
   const box = t.closest('.linea'); if (!box) return;
   const l = FP.d.lineas[Number(box.dataset.i)];
   if (t.dataset.mes) {
