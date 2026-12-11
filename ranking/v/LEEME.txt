@@ -3,3 +3,7 @@
 Noto Emoji (https://github.com/googlefonts/noto-emoji), © Google, licencia Apache 2.0: f1.svg.
 pegaso.svg: basado en el caballo de Fluent Emoji (https://github.com/microsoft/fluentui-emoji), © Microsoft, licencia MIT, recoloreado y con cuerno y ala.
 jaguar.svg: dibujado para MarketView.
+
+mustang.svg y aguila.svg: Fluent Emoji (https://github.com/microsoft/fluentui-emoji), © Microsoft, licencia MIT, sin cambios.
+tiburon.svg: OpenMoji (https://openmoji.org), licencia CC BY-SA 4.0, sin cambios.
+Los demás íconos nuevos (11/12/2026) son Twemoji (jdecked/twemoji), CC BY 4.0.

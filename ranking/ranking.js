@@ -11,7 +11,7 @@
  */
 (function () {
   'use strict';
-  const V = {   // vehículos: imagen (Twemoji), voltear para que mire a la derecha, estela y terreno del carril
+  const V = {   // vehículos: imagen (Twemoji), voltear para que mire a la derecha (f), girar en grados (r), estela y terreno del carril
     motollamas: { n: 'Moto con llamas', i: '1f3cd', f: 1, e: 'fuego', t: 'pista' },
     pickup:     { n: 'Pickup tipo Hilux', i: '1f6fb', f: 1, e: 'polvo', t: 'tierra' },
     lancha:     { n: 'Lancha', i: '1f6a4', f: 1, e: 'agua', t: 'agua' },
@@ -25,15 +25,79 @@
     deportiva:  { n: 'Deportivo rosa', i: '1f3ce', f: 1, e: 'brillo', t: 'pista', c: 'rosa', b: '1f496' },
     caballo:    { n: 'Caballo de carreras', i: '1f3c7', f: 1, e: 'polvo', t: 'tierra' },
     cohete:     { n: 'Cohete', i: '1f680', f: 0, e: 'fuego', t: 'cielo', c: 'cohete' },
-    tiburon:    { n: 'Tiburón', i: '1f988', f: 1, e: 'agua', t: 'agua' },
-    aguila:     { n: 'Águila', i: '1f985', f: 1, e: 'viento', t: 'cielo' },
+    tiburon:    { n: 'Tiburón', i: 'tiburon', f: 0, e: 'agua', t: 'agua' },          // OpenMoji, de lado nadando
+    aguila:     { n: 'Águila', i: 'aguila', f: 1, e: 'viento', t: 'cielo' },          // Fluent Emoji, en vuelo
     delfin:     { n: 'Delfín', i: '1f42c', f: 1, e: 'agua', t: 'agua' },
     scooter:    { n: 'Scooter', i: '1f6f5', f: 1, e: 'viento', t: 'pista' },
-    camion:     { n: 'Camión', i: '1f69a', f: 1, e: 'polvo', t: 'tierra' }
+    camion:     { n: 'Camión', i: '1f69a', f: 1, e: 'polvo', t: 'tierra' },
+    // ---- Nuevos (11/12/2026): animales veloces o inteligentes ----
+    leopardo:   { n: 'Leopardo', i: '1f406', f: 1, e: 'polvo', t: 'selva' },
+    tigre:      { n: 'Tigre', i: '1f405', f: 1, e: 'polvo', t: 'selva' },
+    mustang:    { n: 'Mustang salvaje', i: 'mustang', f: 1, e: 'polvo', t: 'tierra' },
+    conejo:     { n: 'Conejo veloz', i: '1f407', f: 1, e: 'viento', t: 'tierra' },
+    galgo:      { n: 'Galgo', i: '1f415', f: 1, e: 'viento', t: 'pista' },
+    gato:       { n: 'Gato ágil', i: '1f408', f: 1, e: 'viento', t: 'ruta' },
+    pantera:    { n: 'Pantera negra', i: '1f408-200d-2b1b', f: 1, e: 'brillo', t: 'selva' },
+    canguro:    { n: 'Canguro', i: '1f998', f: 1, e: 'polvo', t: 'tierra' },
+    ardilla:    { n: 'Ardilla', i: '1f43f', f: 1, e: 'viento', t: 'selva' },
+    elefante:   { n: 'Elefante sabio', i: '1f418', f: 1, e: 'polvo', t: 'tierra' },
+    rinoceronte:{ n: 'Rinoceronte', i: '1f98f', f: 1, e: 'polvo', t: 'tierra' },
+    bisonte:    { n: 'Bisonte', i: '1f9ac', f: 1, e: 'polvo', t: 'tierra' },
+    cocodrilo:  { n: 'Cocodrilo', i: '1f40a', f: 1, e: 'agua', t: 'agua' },
+    basilisco:  { n: 'Basilisco', i: '1f98e', f: 1, e: 'agua', t: 'selva' },
+    trex:       { n: 'T-Rex', i: '1f996', f: 1, e: 'polvo', t: 'selva' },
+    ballena:    { n: 'Ballena', i: '1f40b', f: 1, e: 'agua', t: 'agua' },
+    pez:        { n: 'Pez tropical', i: '1f420', f: 1, e: 'agua', t: 'agua' },
+    foca:       { n: 'Foca', i: '1f9ad', f: 1, e: 'agua', t: 'agua' },
+    paloma:     { n: 'Paloma mensajera', i: '1f54a', f: 1, e: 'viento', t: 'cielo' },
+    tortuga:    { n: 'Tortuga (paso firme)', i: '1f422', f: 1, e: 'polvo', t: 'tierra' },
+    // ---- Mitológicos ----
+    dragon:     { n: 'Dragón', i: '1f409', f: 1, e: 'fuego', t: 'cielo' },
+    fenix:      { n: 'Fénix', i: '1f426-200d-1f525', f: 1, e: 'fuego', t: 'cielo' },
+    sirena:     { n: 'Sirena', i: '1f9dc-200d-2640-fe0f', f: 1, e: 'agua', t: 'agua' },
+    triton:     { n: 'Tritón', i: '1f9dc-200d-2642-fe0f', f: 1, e: 'agua', t: 'agua' },
+    // ---- Deportistas (ella y él) ----
+    corredora:  { n: 'Corredora', i: '1f3c3-200d-2640-fe0f', f: 1, e: 'viento', t: 'pista' },
+    corredor:   { n: 'Corredor', i: '1f3c3-200d-2642-fe0f', f: 1, e: 'viento', t: 'pista' },
+    ciclistam:  { n: 'Ciclista (ella)', i: '1f6b4-200d-2640-fe0f', f: 1, e: 'viento', t: 'ruta' },
+    ciclistah:  { n: 'Ciclista (él)', i: '1f6b4-200d-2642-fe0f', f: 1, e: 'viento', t: 'ruta' },
+    mtbm:       { n: 'Bici de montaña (ella)', i: '1f6b5-200d-2640-fe0f', f: 1, e: 'polvo', t: 'tierra' },
+    mtbh:       { n: 'Bici de montaña (él)', i: '1f6b5-200d-2642-fe0f', f: 1, e: 'polvo', t: 'tierra' },
+    surfm:      { n: 'Surfista (ella)', i: '1f3c4-200d-2640-fe0f', f: 1, e: 'agua', t: 'agua' },
+    surfh:      { n: 'Surfista (él)', i: '1f3c4-200d-2642-fe0f', f: 1, e: 'agua', t: 'agua' },
+    nadadora:   { n: 'Nadadora', i: '1f3ca-200d-2640-fe0f', f: 1, e: 'agua', t: 'agua' },
+    nadador:    { n: 'Nadador', i: '1f3ca-200d-2642-fe0f', f: 1, e: 'agua', t: 'agua' },
+    remera:     { n: 'Remera', i: '1f6a3-200d-2640-fe0f', f: 1, e: 'agua', t: 'agua' },
+    remero:     { n: 'Remero', i: '1f6a3-200d-2642-fe0f', f: 1, e: 'agua', t: 'agua' },
+    snowboard:  { n: 'Snowboard', i: '1f3c2', f: 1, e: 'brillo', t: 'cielo' },
+    esqui:      { n: 'Esquiador', i: '26f7', f: 1, e: 'brillo', t: 'cielo' },
+    // ---- Vehículos ----
+    locomotora: { n: 'Locomotora', i: '1f682', f: 1, e: 'polvo', t: 'ruta' },
+    trenbala:   { n: 'Tren bala', i: '1f684', f: 1, e: 'viento', t: 'pista' },
+    tractor:    { n: 'Tractor', i: '1f69c', f: 1, e: 'polvo', t: 'tierra' },
+    ambulancia: { n: 'Ambulancia', i: '1f691', f: 1, e: 'viento', t: 'ruta' },
+    bomberos:   { n: 'Camión de bomberos', i: '1f692', f: 1, e: 'agua', t: 'ruta' },
+    patrulla:   { n: 'Patrulla', i: '1f693', f: 1, e: 'viento', t: 'ruta' },
+    taxi:       { n: 'Taxi', i: '1f695', f: 1, e: 'viento', t: 'ruta' },
+    bus:        { n: 'Bus', i: '1f68c', f: 1, e: 'polvo', t: 'ruta' },
+    rastra:     { n: 'Rastra', i: '1f69b', f: 1, e: 'polvo', t: 'ruta' },
+    bici:       { n: 'Bicicleta', i: '1f6b2', f: 1, e: 'viento', t: 'ruta' },
+    patinetaE:  { n: 'Patineta eléctrica', i: '1f6f4', f: 1, e: 'viento', t: 'pista' },
+    mototaxi:   { n: 'Mototaxi', i: '1f6fa', f: 1, e: 'polvo', t: 'ruta' },
+    helicoptero:{ n: 'Helicóptero', i: '1f681', f: 1, e: 'viento', t: 'cielo' },
+    avion:      { n: 'Avión', i: '2708', f: 0, r: 45, e: 'viento', t: 'cielo' },
+    avioneta:   { n: 'Avioneta', i: '1f6e9', f: 0, r: 45, e: 'viento', t: 'cielo' },
+    ovni:       { n: 'OVNI', i: '1f6f8', f: 1, e: 'brillo', t: 'cielo' },
+    lanchaR:    { n: 'Lancha rápida', i: '1f6e5', f: 1, e: 'agua', t: 'agua' },
+    canoa:      { n: 'Canoa', i: '1f6f6', f: 1, e: 'agua', t: 'agua' },
+    skate:      { n: 'Skate', i: '1f6f9', f: 0, r: 45, e: 'viento', t: 'pista' },
+    patines:    { n: 'Patines', i: '1f6fc', f: 1, e: 'brillo', t: 'pista' }
+
   };
   const ESTELA = { fuego: '1f525', agua: '1f30a', brillo: '2728', viento: '1f4a8', polvo: '1f4a8' };
   const MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   const img = c => 'ranking/v/' + c + '.svg';
+  const giro = v => v.r ? ` style="transform:${v.f ? 'scaleX(-1) ' : ''}rotate(${v.r}deg)"` : '';   // los que vienen en diagonal (avión, skate)
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const L = v => { v = Number(v) || 0; return Math.abs(v) >= 1e6 ? 'L ' + (v / 1e6).toFixed(2) + ' M' : 'L ' + Math.round(v / 1e3).toLocaleString('en-US') + ' mil'; };
   const corto = n => { const t = String(n).split(/\s+/); return t.length > 1 ? t[0] + ' ' + t[t.length - 1].charAt(0) + '.' : n; };
@@ -156,7 +220,7 @@
       veh.classList.toggle('izq', x > 76);
     });
     if (primera) { requestAnimationFrame(() => requestAnimationFrame(mover)); primera = false; } else mover();
-    q('[data-pie]').innerHTML = `Puntos según lo facturado en SAP${D.corte ? ' al ' + esc(D.corte.slice(8, 10)) + ' de ' + MES[mes] : ''}, sin fletes. ${D.elegir ? 'Toque ' + (D.elegir === 'todos' ? 'un carril' : 'su carril') + ' para cambiar de vehículo. ' : ''}<span class="rk-cred">Íconos: Twemoji (CC BY 4.0), Noto Emoji (Apache 2.0) y Fluent Emoji (MIT)</span>`;
+    q('[data-pie]').innerHTML = `Puntos según lo facturado en SAP${D.corte ? ' al ' + esc(D.corte.slice(8, 10)) + ' de ' + MES[mes] : ''}, sin fletes. ${D.elegir ? 'Toque ' + (D.elegir === 'todos' ? 'un carril' : 'su carril') + ' para cambiar de vehículo. ' : ''}<span class="rk-cred">Íconos: Twemoji (CC BY 4.0), Noto Emoji (Apache 2.0), Fluent Emoji (MIT) y OpenMoji (CC BY-SA 4.0)</span>`;
   }
 
   /* Medallas (desde diciembre 2026): en cada mes cerrado, 1.º oro, 2.º plata, 3.º bronce, con lo alcanzado de su meta. */
@@ -207,7 +271,7 @@
         <div class="rk-ritmo" aria-hidden="true"></div><div class="rk-meta" aria-hidden="true"></div>
         <div class="rk-veh ${v.c || ''}">
           <span class="rk-estela e-${v.e}" aria-hidden="true"><img src="${img(est)}" alt=""><img src="${img(est)}" alt=""></span>
-          <span class="rk-cuerpo">${v.c === 'monstruo' ? '<i class="rk-rueda a"></i><i class="rk-rueda b"></i>' : ''}<img class="rk-img ${v.f ? 'voltear' : ''}" src="${img(v.i)}" alt="${esc(v.n)}">${v.b ? `<img class="rk-insignia" src="${img(v.b)}" alt="">` : ''}</span>
+          <span class="rk-cuerpo">${v.c === 'monstruo' ? '<i class="rk-rueda a"></i><i class="rk-rueda b"></i>' : ''}<img class="rk-img ${v.f ? 'voltear' : ''}" src="${img(v.i)}" alt="${esc(v.n)}"${giro(v)}>${v.b ? `<img class="rk-insignia" src="${img(v.b)}" alt="">` : ''}</span>
           <img class="rk-corona" src="${img('1f451')}" alt="Va primero">
           <b class="rk-pct"></b>
         </div>
@@ -220,7 +284,7 @@
     const f = D.filas.find(x => x.n === nombre); if (!f) return;
     const capa = document.createElement('div'); capa.className = 'rk-hoja-capa';
     capa.innerHTML = `<div class="rk-hoja" role="dialog" aria-label="Elegir vehículo"><div class="rk-hoja-h"><b>Elija su vehículo</b><span>${esc(f.n)}</span></div>
-      <div class="rk-grid">${(D.vehiculos || Object.keys(V)).filter(k => V[k]).map(k => `<button data-v="${k}" class="${k === f.veh ? 'sel' : ''} ${V[k].c || ''}"><img class="${V[k].f ? 'voltear' : ''}" src="${img(V[k].i)}" alt=""><span>${esc(V[k].n)}</span></button>`).join('')}</div>
+      <div class="rk-grid">${(D.vehiculos || Object.keys(V)).filter(k => V[k]).map(k => `<button data-v="${k}" class="${k === f.veh ? 'sel' : ''} ${V[k].c || ''}"><img class="${V[k].f ? 'voltear' : ''}" src="${img(V[k].i)}" alt=""${giro(V[k])}><span>${esc(V[k].n)}</span></button>`).join('')}</div>
       <button class="mv-btn ancho" data-cerrar>Cerrar</button></div>`;
     document.body.appendChild(capa);
     const cerrar = () => capa.remove();
