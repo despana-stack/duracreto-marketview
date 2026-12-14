@@ -20,7 +20,10 @@
   const NEG_TXT = { concreto: 'Concreto', bloques: 'Bloques', prefabricados: 'Prefabricados', 'trituración': 'Trituración', otros: 'Otras' };
   const NOM_U = { 'Servicios de Concreto': 'Servicios adicionales', 'Otros / sin meta': 'Otros' };   // solo lo que se muestra (Diego, 05/12/2026)
   const nomU = u => NOM_U[u] || u;
-  const FACTOR_NEGO = 0.3;   // proyección de cierre: + 30 % de lo que está en negociación (Diego, 05/12/2026)
+  // Proyección de cierre en vivo (Diego y Daniel, 14/12/2026; servidor: DashboardCruce.gs):
+  //   facturado + ganado pendiente × (1 + adicional) + concreto pendiente × (1 + adicional) × servicios. Lo que está en negociación no se suma.
+  const PCFG = () => (D && D.proyCfg) || { adicional: 0.30, servicios: 0.07, servPartes: [{ pct: 0.04, precio: 515.01 }, { pct: 0.03, precio: 343.72 }] };
+  const pctTxt = x => Math.round(x * 100) + ' %';
   const UM = { 'Concreto': 'm³', 'Servicios de Concreto': 'm³', 'Bloques': 'unid', 'Prefabricados Menores': 'unid', 'Tuberías': 'unid', 'Agregados': 'm³', 'Prefabricados Mayores': 'ml' };
 
   let raiz = null, C = null, P = null, D = null, generacion = 0, cargando = false, tBusca = 0, tAncho = 0, ro = null;
@@ -268,15 +271,34 @@
   function perspectivas(estado, opc) {
     const F = filtros(), ms = new Set(opc && opc.meses || X.mesesVal.map(m => m.k)), us = usDe(opc);
     const campo = vol() ? 'vm' : 'mm';
-    let total = 0, porFact = 0, prob = 0; const ids = new Set();
+    let total = 0, porFact = 0, pendL = 0, pendConcL = 0; const ids = new Set();
     D.proy.forEach(e => {
       if (e.estado !== estado || !F.proy(e)) return;
       if (us && !us.has(e.unidad)) return;
       if (opc && opc.asesor && e.asesor !== opc.asesor) return;
       if (opc && opc.planta && e.planta !== opc.planta) return;
-      Object.keys(e[campo]).forEach(k => { if (ms.has(k)) { total += e[campo][k]; porFact += e[campo][k] * (1 - avance(k)); if (avance(k) < 1) prob += e[campo][k] * FACTOR_NEGO; ids.add(e.id); } });
+      Object.keys(e[campo]).forEach(k => {
+        if (!ms.has(k)) return;
+        total += e[campo][k]; ids.add(e.id);
+        if (avance(k) >= 1) return;                                     // mes cerrado: ya no queda nada por facturar
+        // lo que SAP aún no le factura a su cliente en el mes (fm = Lempiras ya facturados, del cruce del servidor)
+        const mm = Number(e.mm[k]) || 0, ya = Math.min(mm, Number((e.fm || {})[k]) || 0), fr = mm > 0 ? (mm - ya) / mm : 1;
+        porFact += e[campo][k] * fr; pendL += mm - ya;
+        if (e.unidad === 'Concreto') pendConcL += mm - ya;
+      });
     });
-    return { total: total, porFact: porFact, prob: prob, n: ids.size };
+    return { total: total, porFact: porFact, prob: 0, n: ids.size, pendL: pendL, pendConcL: pendConcL };
+  }
+  /** Lo adicional de la proyección sobre lo pendiente (opc con meses abiertos): adicional fuera de la app y servicios adicionales. */
+  function adicionales(opc) {
+    const c = PCFG(), us = usDe(opc), A = 1 + c.adicional;
+    const pg = perspectivas('Ganado', opc);
+    let p = pg.porFact * A;
+    if (!us || us.has('Servicios de Concreto')) {
+      const conc = perspectivas('Ganado', Object.assign({}, opc, { us: ['Concreto'] })).pendConcL * A;   // siempre en Lempiras
+      p += vol() ? conc * c.servPartes.reduce((s, x) => s + x.pct / x.precio, 0) : conc * c.servicios;
+    }
+    return p;
   }
   /* Proyección fija de diciembre 2026 (Gerencia Comercial, DashboardProyFija.gs): reemplaza la fórmula en ese mes mientras no cierre. */
   const PF = () => (D && D.proyFija && D.proyFija.filas) ? D.proyFija : null;
@@ -292,11 +314,11 @@
     let t = 0; Object.keys(g).forEach(k => { t += Math.max(g[k].p, g[k].f); });
     return t;
   }
-  /** Proyección de cierre de unos meses: la fija donde aplica; en los demás, facturado + ganado por facturar + 30 % en negociación. */
+  /** Proyección de cierre de unos meses: facturado + ganado pendiente × (1 + adicional) + servicios (la fija de dic-2026 quedó apagada). */
   function proyDe(opc, ks) {
     const fj = ks.filter(k => mesFijo(k, opc)), ot = ks.filter(k => !mesFijo(k, opc));
     let p = fj.length ? proyFija(opc, fj) : 0;
-    if (ot.length) { const o = Object.assign({}, opc, { meses: ot }); p += facturado(o) + perspectivas('Ganado', o).porFact + perspectivas('Perspectiva', o).prob; }
+    if (ot.length) { const o = Object.assign({}, opc, { meses: ot }); p += facturado(o) + adicionales(o); }
     return p;
   }
   /** Una fila de la tabla de unidades (o de ranking, plantas…). meta ya viene calculada. */
@@ -487,8 +509,8 @@
         'Proyectos en estado Ganado de MarketView: volumen × precio promedio de la zona (concreto: Norte L 3,405.86 y Centro Sur L 3,891.80 del Forecast; las demás unidades usan su precio de referencia). Las perspectivas en negociación todavía no se cuentan como ganadas.')}
       ${hayFijo() ? kpi('Proyección de cierre', fv(pro), 'Proyección de Gerencia Comercial al ' + esc(D.proyFija.fecha_txt), '', '',
         'Solo en diciembre: proyección fija de Gerencia Comercial (Excel de Daniel Cárcamo del ' + D.proyFija.fecha_txt + '): volumen proyectado por asesor y unidad × precio promedio de la zona del Forecast. No se le suma lo facturado ni las perspectivas, pero nunca queda por debajo de lo ya facturado en cada asesor y unidad. Servicios adicionales = 7 % del concreto proyectado. Con filtro de planta se usa la fórmula normal.')
-        : kpi('Proyección de cierre', fv(pro), cerrado ? 'Mes cerrado: facturado final' : 'Facturado ' + fv(fu.fact) + ' + ganado por facturar ' + fv(fu.porFact) + ' + 30 % en negociación ' + fv(fu.negoProb || 0), '', '',
-        'Proyección = facturado + ganado por facturar + 30 % de lo que está en negociación. Ganado por facturar: los proyectos en estado Ganado de MarketView con volumen en el mes (volumen × precio promedio), menos la parte del mes que ya corrió, porque esa ya debería estar en lo facturado. En negociación: proyectos en estado Perspectiva con volumen en el mes; se suma el 30 %. En un mes cerrado la proyección es el facturado.')}
+        : kpi('Proyección de cierre', fv(pro), cerrado ? 'Mes cerrado: facturado final' : 'Facturado ' + fv(fu.fact) + ' + ganado pendiente ' + fv(fu.porFact) + ' + ' + pctTxt(PCFG().adicional) + ' adicional + servicios', '', '',
+        'Proyección = facturado real + ganado pendiente de facturar × (1 + ' + pctTxt(PCFG().adicional) + ') + servicios adicionales (' + pctTxt(PCFG().servicios) + ' del concreto pendiente). Ganado pendiente: el volumen del mes de cada proyecto Ganado de Mis proyectos (volumen × precio promedio de la zona) menos lo que SAP ya le facturó a su cliente; el cliente se cruza por el «Cliente SAP» vinculado o por el nombre. El ' + pctTxt(PCFG().adicional) + ' cubre negocios que no están en la app. Lo que está en negociación no se suma. En un mes cerrado la proyección es el facturado.')}
     </section>`;
   }
 
@@ -534,7 +556,7 @@
     const ritmoTxt = X.mesesVal.length ? (todosCerrados() ? 'Mes cerrado: ritmo esperado 100 %' : (() => { const m = X.mesesVal.filter(x => !x.cerrado && !x.futuro).pop(); return m && m.ritmo_al ? 'Ritmo esperado al ' + fechaCorta(m.ritmo_al) + ': ' + fp(R.ritmo) : 'Ritmo esperado: ' + fp(R.ritmo); })()) : '';
     const sinMeta = R.pendientes.length && R.ksMeta.length ? `<p class="dash-nota">Meta de ${esc(pendTxt(R.pendientes))} pendiente de cargar; el cumplimiento y el estatus usan solo los meses con meta.</p>` : '';
     return `<section class="mv-card dash-sec dash-un" aria-label="Unidades de negocio">
-      ${cab('Unidades de negocio', esc(ritmoTxt) + (ritmoTxt ? ' · ' : '') + (hayFijo() ? 'Proyección de diciembre: la de Gerencia Comercial (' + esc(D.proyFija.fecha_txt) + ')' : 'Proyección = facturado + ganado por facturar + 30 % en negociación') + ' · toque una unidad para ver el detalle' + infoI('Ganado por facturar = lo ganado del mes × (1 − ritmo esperado): lo ganado se va facturando mientras corre el mes y solo se suma la parte que falta. A eso se suma el 30 % de lo que está en negociación (estado Perspectiva) para el mes. En un mes cerrado la proyección es el facturado. Ritmo esperado = horas hábiles transcurridas ÷ horas hábiles del mes (lunes a viernes 9 h, sábado 4 h, domingo 0). Estatus: cumplimiento ÷ ritmo esperado (100 % o más En ritmo; 85 % o más En riesgo).') + (vol() ? ' · Volumen' : ''))}
+      ${cab('Unidades de negocio', esc(ritmoTxt) + (ritmoTxt ? ' · ' : '') + (hayFijo() ? 'Proyección de diciembre: la de Gerencia Comercial (' + esc(D.proyFija.fecha_txt) + ')' : 'Proyección = facturado + ganado pendiente + ' + pctTxt(PCFG().adicional) + ' + servicios') + ' · toque una unidad para ver el detalle' + infoI('Ganado por facturar = lo ganado del mes que SAP todavía no le factura al cliente (cruce por cliente). La proyección le suma un ' + pctTxt(PCFG().adicional) + ' por negocios fuera de la app y los servicios adicionales (' + pctTxt(PCFG().servicios) + ' del concreto pendiente). En un mes cerrado la proyección es el facturado. Ritmo esperado = horas hábiles transcurridas ÷ horas hábiles del mes (lunes a viernes 9 h, sábado 4 h, domingo 0). Estatus: cumplimiento ÷ ritmo esperado (100 % o más En ritmo; 85 % o más En riesgo).') + (vol() ? ' · Volumen' : ''))}
       <div class="dash-leyenda" aria-hidden="true"><span><i class="lf"></i>Facturado</span><span><i class="lg"></i>Ganado por facturar</span><span><i class="lr"></i>Ritmo esperado</span><span><i class="lm"></i>Meta</span></div>
       <div class="dash-tbl" role="table" aria-label="Unidades de negocio">
         <div class="dash-r dash-rh" role="row"><div class="c-n" role="columnheader">Unidad</div><div class="c-b" role="columnheader">Avance</div><div class="c-m" role="columnheader">Meta</div><div class="c-f" role="columnheader">Facturado</div><div class="c-c" role="columnheader">Cumpl.</div><div class="c-g" role="columnheader">Ganado por facturar</div><div class="c-p" role="columnheader">Proyección</div><div class="c-e" role="columnheader">Estatus</div></div>
@@ -564,8 +586,7 @@
     let proy = null;
     if (!m.cerrado && !m.futuro && ult > 0 && mesFijo(k)) proy = proyFija({ us: vol() ? [est.unidad] : null }, [k]);
     else if (!m.cerrado && !m.futuro && ult > 0) {
-      const pg = perspectivas('Ganado', { meses: [k], us: vol() ? [est.unidad] : null }), ne = perspectivas('Perspectiva', { meses: [k], us: vol() ? [est.unidad] : null });
-      proy = t + pg.porFact + ne.prob;
+      proy = t + adicionales({ meses: [k], us: vol() ? [est.unidad] : null });
     }
     return { k: k, dias: dias, porDia: porDia, acum: acum, ult: ult, meta: meta, ritmo: ritmo, proy: proy, cerrado: m.cerrado, corte: m.corte };
   }
@@ -674,7 +695,7 @@
     return `<section class="mv-card dash-sec dash-est-s" aria-label="Perspectivas por estado">
       ${cab('Perspectivas por estado', 'Proyectos de MarketView' + (vol() ? ' · ' + esc(nomU(est.unidad)) : ''))}
       ${filas || '<p class="dash-nota">No hay proyectos con volumen en este período y filtro.</p>'}
-      <p class="dash-nota">${hayFijo() ? 'En diciembre la proyección de cierre es la de Gerencia Comercial; corrija sus números en Proyectos para que coincidan.' : 'En la proyección se suma lo ganado que falta por facturar y el 30 % de lo que está en negociación.'}</p></section>`;
+      <p class="dash-nota">${hayFijo() ? 'En diciembre la proyección de cierre es la de Gerencia Comercial; corrija sus números en Proyectos para que coincidan.' : 'En la proyección se suma lo ganado que SAP aún no factura, más un ' + pctTxt(PCFG().adicional) + ' por negocios fuera de la app y los servicios adicionales. Lo que está en negociación no se suma.'}</p></section>`;
   }
 
   /* ===================== Ranking de asesores ===================== */
