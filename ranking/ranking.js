@@ -25,7 +25,7 @@
     deportiva:  { n: 'Deportivo rosa', i: '1f3ce', f: 1, e: 'brillo', t: 'pista', c: 'rosa', b: '1f496' },
     caballo:    { n: 'Caballo de carreras', i: '1f3c7', f: 1, e: 'polvo', t: 'tierra' },
     cohete:     { n: 'Cohete', i: '1f680', f: 0, e: 'fuego', t: 'cielo', c: 'cohete' },
-    tiburon:    { n: 'Tiburón', i: 'tiburon', f: 0, e: 'agua', t: 'agua' },          // OpenMoji, de lado nadando
+    tiburon:    { n: 'Tiburón', i: 'tiburon', f: 0, e: 'agua', t: 'agua' },          // ilustración elegida por Diego (15/12/2026)
     aguila:     { n: 'Águila', i: 'aguila', f: 1, e: 'viento', t: 'cielo' },          // Fluent Emoji, en vuelo
     delfin:     { n: 'Delfín', i: '1f42c', f: 1, e: 'agua', t: 'agua' },
     scooter:    { n: 'Scooter', i: '1f6f5', f: 1, e: 'viento', t: 'pista' },
@@ -220,7 +220,7 @@
       veh.classList.toggle('izq', x > 76);
     });
     if (primera) { requestAnimationFrame(() => requestAnimationFrame(mover)); primera = false; } else mover();
-    q('[data-pie]').innerHTML = `Puntos según lo facturado en SAP${D.corte ? ' al ' + esc(D.corte.slice(8, 10)) + ' de ' + MES[mes] : ''}, sin fletes. ${D.elegir ? 'Toque ' + (D.elegir === 'todos' ? 'un carril' : 'su carril') + ' para cambiar de vehículo. ' : ''}<span class="rk-cred">Íconos: Twemoji (CC BY 4.0), Noto Emoji (Apache 2.0), Fluent Emoji (MIT) y OpenMoji (CC BY-SA 4.0)</span>`;
+    q('[data-pie]').innerHTML = `Puntos según lo facturado en SAP${D.corte ? ' al ' + esc(D.corte.slice(8, 10)) + ' de ' + MES[mes] : ''}, sin fletes. ${D.elegir ? 'Toque ' + (D.elegir === 'todos' ? 'un carril' : 'su carril') + ' para cambiar de vehículo. ' : ''}<span class="rk-cred">Íconos: Twemoji (CC BY 4.0), Noto Emoji (Apache 2.0) y Fluent Emoji (MIT)</span>`;
   }
 
   /* Medallas (desde diciembre 2026): en cada mes cerrado, 1.º oro, 2.º plata, 3.º bronce, con lo alcanzado de su meta. */
