@@ -298,6 +298,17 @@
       const conc = perspectivas('Ganado', Object.assign({}, opc, { us: ['Concreto'] })).pendConcL * A;   // siempre en Lempiras
       p += vol() ? conc * c.servPartes.reduce((s, x) => s + x.pct / x.precio, 0) : conc * c.servicios;
     }
+    // ajustes acordados por unidad (DashboardAjustes.gs): ya vienen calculados del servidor, sin el adicional; sin filtro de planta
+    if (!hayPlanta() && !(opc && opc.planta)) {
+      const ks = new Set(opc && opc.meses || X.mesesVal.map(m => m.k)), as = asesoresSel();
+      (D.ajustes || []).forEach(a => {
+        if (!ks.has(a.mes) || avance(a.mes) >= 1) return;
+        if (us && !us.has(a.unidad)) return;
+        if (as && !as.has(a.asesor)) return;
+        if (opc && opc.asesor && a.asesor !== opc.asesor) return;
+        p += vol() ? a.vol : a.lps;
+      });
+    }
     return p;
   }
   /* Proyección fija de diciembre 2026 (Gerencia Comercial, DashboardProyFija.gs): reemplaza la fórmula en ese mes mientras no cierre. */
@@ -509,7 +520,7 @@
         'Proyectos en estado Ganado de MarketView: volumen × precio promedio de la zona (concreto: Norte L 3,405.86 y Centro Sur L 3,891.80 del Forecast; las demás unidades usan su precio de referencia). Las perspectivas en negociación todavía no se cuentan como ganadas.')}
       ${hayFijo() ? kpi('Proyección de cierre', fv(pro), 'Proyección de Gerencia Comercial al ' + esc(D.proyFija.fecha_txt), '', '',
         'Solo en diciembre: proyección fija de Gerencia Comercial (Excel de Daniel Cárcamo del ' + D.proyFija.fecha_txt + '): volumen proyectado por asesor y unidad × precio promedio de la zona del Forecast. No se le suma lo facturado ni las perspectivas, pero nunca queda por debajo de lo ya facturado en cada asesor y unidad. Servicios adicionales = 7 % del concreto proyectado. Con filtro de planta se usa la fórmula normal.')
-        : kpi('Proyección de cierre', fv(pro), cerrado ? 'Mes cerrado: facturado final' : 'Facturado ' + fv(fu.fact) + ' + ganado pendiente ' + fv(fu.porFact) + ' + ' + pctTxt(PCFG().adicional) + ' adicional + servicios', '', '',
+        : kpi('Proyección de cierre', fv(pro), cerrado ? 'Mes cerrado: facturado final' : 'Facturado ' + fv(fu.fact) + ' + ganado pendiente ' + fv(fu.porFact) + ' + ' + pctTxt(PCFG().adicional) + ' adicional + servicios' + ((D.ajustes || []).length ? ' + ajustes' : ''), '', '',
         'Proyección = facturado real + ganado pendiente de facturar × (1 + ' + pctTxt(PCFG().adicional) + ') + servicios adicionales (' + pctTxt(PCFG().servicios) + ' del concreto pendiente). Ganado pendiente: el volumen del mes de cada proyecto Ganado de Mis proyectos (volumen × precio promedio de la zona) menos lo que SAP ya le facturó a su cliente; el cliente se cruza por el «Cliente SAP» vinculado o por el nombre. El ' + pctTxt(PCFG().adicional) + ' cubre negocios que no están en la app. Lo que está en negociación no se suma. En un mes cerrado la proyección es el facturado.')}
     </section>`;
   }
