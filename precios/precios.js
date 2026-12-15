@@ -47,7 +47,7 @@ const S = {
   plantas:[], productos:[], precios:[], cotiz:[], config:{tramos:{}, isv:15},
   view:"comparar",
   f:{neg:"concreto", mercado:"", tramo:1, own:"", ventana:365},
-  h:{neg:"", mercado:"", planta:"", prod:"", q:""},
+  h:{neg:"", mercado:"", planta:"", prod:"", q:"", serv:false},
   reg:{neg:"concreto", zona:"", planta:"", otro:"", items:[], isv:false, fecha:today(), cliente:"", proyecto:"", fuente:FUENTES[0], fuenteOtro:"", notas:"", file:null, err:{}, saving:false,
     serv:false, servFile:null, rec:false, recQ:"", recSug:[], recBusy:false, lugar:null, dist:null, distBusy:false, distErr:"", recComp:"", temp:false, tempComp:"", tempBolsas:"", flete:false, fleteComp:"", fleteTP:""},
   me:null, usuarios:[], assets:null, recentOpen:false,
@@ -489,6 +489,7 @@ function filtHist(){
   return S.cotiz.filter(c=>{ const p=prodById(c.productoId), pl=plantaById(c.plantaId);
     if(h.neg&&p?.negocio!==h.neg) return false; if(h.mercado&&pl?.mercado!==h.mercado) return false;
     if(h.planta&&empresaDe(pl)!==h.planta) return false; if(h.prod&&c.productoId!==h.prod) return false;
+    if(h.serv&&!c.servicioConstruccion) return false; // solo servicio de construcción (sin ISV)
     if(q && ![p?.nombre,pl?.nombre,c.competidorOtro,c.zona,c.cliente,c.proyecto,c.notas].join(" ").toLowerCase().includes(q)) return false; return true;
   }).sort((a,b)=>(b.ts||0)-(a.ts||0)||b.fecha.localeCompare(a.fecha)); // más reciente ingresada primero
 }
@@ -569,8 +570,9 @@ function vHistorial(){
     <div class="fld"><label for="precios-h-pl">Competidor</label><select id="precios-h-pl" data-bind="h.planta"><option value="">Todos</option>${comps.map(c=>`<option value="${esc(c)}" ${h.planta===c?"selected":""}>${esc(c)}</option>`).join("")}</select></div>
     <div class="fld"><label for="precios-h-prod">Producto</label><select id="precios-h-prod" data-bind="h.prod"><option value="">Todos</option>${prods.map(p=>`<option value="${p.id}" ${h.prod===p.id?"selected":""}>${esc(p.nombre)}</option>`).join("")}</select></div>
     <div class="fld" style="flex:1;min-width:180px"><label for="precios-h-q">Buscar</label><input id="precios-h-q" type="text" data-bind="h.q" value="${esc(h.q)}" placeholder="Cliente, proyecto, nota…"></div>
+    <div class="fld"><label>&nbsp;</label><button type="button" class="btn${h.serv?" primary":""}" data-act="h-serv" aria-pressed="${h.serv}" title="Mostrar solo cotizaciones registradas como servicio de construcción (exentas de ISV)">${h.serv?"✓ ":""}Solo servicio de construcción (sin ISV)</button></div>
   </div></section>
-  <section class="panel"><div class="panel-h"><h2>${grupos.length} cotizaci${grupos.length===1?"ón":"ones"}</h2><span class="note">${list.length} producto${list.length===1?"":"s"} · precios sin ISV</span></div>
+  <section class="panel"><div class="panel-h"><h2>${grupos.length} cotizaci${grupos.length===1?"ón":"ones"}</h2><span class="note">${list.length} producto${list.length===1?"":"s"} · precios sin ISV${h.serv?" · solo servicio de construcción":""}</span></div>
   ${grupos.length?`<div class="cot-list">${grupos.map(cotCardHTML).join("")}</div>`:`<div class="empty"><h3>No hay cotizaciones con estos filtros</h3>Registra la primera desde el módulo Registrar cotización.<br><button class="btn primary" data-act="go" data-v="registrar">Registrar cotización</button></div>`}
   </section>`;
 }
@@ -906,6 +908,7 @@ on("click", async e=>{
   if(a==="pl-toggle"){ const p=plantaById(id); try{ await S.db.doc("plantas/"+id).update({activo:p.activo===false}); }catch(err){ fail(err); } return; }
   if(a==="save-tramos") return saveTramos();
   if(a==="csv") return exportCSV();
+  if(a==="h-serv"){ S.h.serv=!S.h.serv; return rerender(); }
   if(a==="rep-abrir"){ S.rep.open=true; S.drawer=null; S.recentOpen=false; return rerender(); }
   if(a==="rep-cerrar"){ S.rep.open=false; return rerender(); }
   if(a==="rep-pdf") return repExportar("pdf");

@@ -1,0 +1,33 @@
+/* DURACRETO · MarketView — Inventario (prefijo .inv-) */
+.inv{max-width:760px;margin:0 auto;padding:14px 12px 28px}
+.inv-h h1{font-size:22px;margin:0}
+.inv-h p{margin:4px 0 12px;color:var(--muted);font-size:13px}
+.inv-buscar{padding:12px}
+.inv-res{margin-top:14px}
+.inv-vacio{color:var(--muted);text-align:center;padding:28px 8px;display:flex;gap:8px;justify-content:center;align-items:center}
+.inv-prod{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:4px 2px 10px}
+.inv-prod h2{font-size:18px;margin:0}
+.inv-prod span{color:var(--muted);font-size:13px}
+.inv-pls{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.inv-pl{border-left:5px solid var(--line);padding:14px 16px}
+.inv-pl.ok{border-left-color:#1F8A4C}.inv-pl.warn{border-left-color:#E0A100}.inv-pl.bad{border-left-color:#D23B2F}
+.inv-pl-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.inv-est{font-size:11px;font-weight:700;padding:3px 9px;border-radius:99px;text-transform:uppercase;letter-spacing:.04em}
+.inv-est.ok{background:rgba(31,138,76,.14);color:#1F8A4C}
+.inv-est.warn{background:rgba(224,161,0,.16);color:#A87700}
+.inv-est.bad{background:rgba(210,59,47,.14);color:#D23B2F}
+.inv-disp{margin:10px 0 6px}
+.inv-disp b{display:block;font-size:38px;line-height:1.05;font-weight:800}
+.inv-pl.ok .inv-disp b{color:#1F8A4C}.inv-pl.warn .inv-disp b{color:#A87700}.inv-pl.bad .inv-disp b{color:#D23B2F}
+.inv-disp span{font-size:12px;color:var(--muted)}
+.inv-falta{margin:0 0 6px;font-size:12px;color:#D23B2F;font-weight:600}
+.inv-sec{display:flex;flex-direction:column;gap:3px;font-size:12.5px;color:var(--muted);border-top:1px dashed var(--line);padding-top:8px}
+.inv-sec b{color:var(--ink)}
+.inv-mios{margin-top:14px;border-left:5px solid var(--accent)}
+.inv-mios ul{list-style:none;margin:8px 0;padding:0}
+.inv-mios li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
+.inv-mios p,.inv-nota{font-size:12.5px;color:var(--muted);margin:10px 2px 0}
+.inv-pie{font-size:11px;color:var(--muted);margin:14px 2px 0}
+.inv{-webkit-user-select:none;user-select:none}
+.inv input{-webkit-user-select:text;user-select:text}
+@media (prefers-color-scheme:dark){.inv-sec b{color:inherit}}

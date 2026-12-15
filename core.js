@@ -33,7 +33,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '2.1.18';              // súbala junto con VERSION en sw.js cada vez que publique cambios
+  const VERSION = '2.1.19';              // súbala junto con VERSION en sw.js cada vez que publique cambios
   const API_URL = String(window.API_URL || '').trim();
   const DEMO = !API_URL;
   const K = { ses: 'mv_sesion', mod: 'mv_modulo', tema: 'mv_tema', tip: 'mv_tip_instalar' };
@@ -53,6 +53,7 @@
     proyectos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3.5" width="16" height="17" rx="2.5"/><path d="M8.5 3.5V2.5h7v1M8 10l2 2 4-4M8 16h8"/></svg>',
     precios: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12.6V4a1 1 0 0 1 1-1h8.6a1 1 0 0 1 .7.3l7.4 7.4a1 1 0 0 1 0 1.4l-8.6 8.6a1 1 0 0 1-1.4 0L3.3 13.3a1 1 0 0 1-.3-.7z"/><circle cx="8" cy="8" r="1.6"/></svg>',
     ranking: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"/></svg>',
+    inventario: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>',
     dashboard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V11M10 20V5M16 20v-7M21 20H3"/></svg>',
     luna: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></svg>',
     instalar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 7v7M9 11l3 3 3-3M10 18.5h4"/></svg>',
@@ -71,6 +72,7 @@
     { id: 'proyectos', nom: 'Mis proyectos', largo: 'Mis proyectos', dir: 'proyectos' },
     { id: 'ranking', nom: 'Ranking', largo: 'Ranking de asesores', dir: 'ranking' },   // chat Mapa
     { id: 'precios', nom: 'Precios', largo: 'Estudio de precios', dir: 'precios' },
+    { id: 'inventario', nom: 'Inventario', largo: 'Inventario disponible', dir: 'inventario' },
     { id: 'dashboard', nom: 'Dashboard', largo: 'Dashboard', dir: 'dashboard' }
   ];
   const MODX = Object.fromEntries(MODULOS.map(m => [m.id, m]));
@@ -227,7 +229,7 @@
   /* Modo de prueba (config.js sin API_URL): no hay servidor; usuario «demo», contraseña «demo». */
   function demoApi(accion, a) {
     return new Promise((ok, mal) => setTimeout(() => {
-      const u = { id: 'demo', nombre: 'Usuario de prueba', cargo: 'Modo de prueba', correo: '', inicio: '', roles: { mapa: 'editor', proyectos: 'editor', precios: 'editor', dashboard: 'editor' } };
+      const u = { id: 'demo', nombre: 'Usuario de prueba', cargo: 'Modo de prueba', correo: '', inicio: '', roles: { mapa: 'editor', proyectos: 'editor', precios: 'editor', inventario: 'editor', dashboard: 'editor' } };
       if (accion === 'nucleo.login') return a.usuario === 'demo' && a.clave === 'demo' ? ok({ token: 'demo', usuario: u }) : mal(falla('credenciales', 'En modo de prueba use usuario «demo» y contraseña «demo».'));
       if (accion === 'nucleo.sesion') return ok({ usuario: u });
       if (accion === 'nucleo.logout' || accion === 'nucleo.ping') return ok({ pong: true });
