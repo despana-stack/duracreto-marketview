@@ -307,7 +307,8 @@ function pestanas() {
 function pintar() {
   if (!vivo() || !D) return;
   if (V.vista === 'seguimiento' && D.seguimiento) { pintarSeguimiento(); return; }
-  const rows = filas(), conRango = rows.filter(r => r.hay);
+  // Solo los proyectos con volumen en los meses del filtro (Diego, 16/12/2026); los demás, con un botón.
+  const todas = filas(), conRango = todas.filter(r => r.hay), rows = V.verTodos ? todas : conRango, ocultos = todas.length - conRango.length;
   const tot = { concreto: 0, bloques: 0, agregados: 0, prefabricados: 0 };
   rows.forEach(r => NEGS.forEach(n => { tot[n] += r.r[n]; }));
   ordenar(rows);
@@ -338,7 +339,7 @@ function pintar() {
     </section>
 
     <section class="kpis" aria-label="Totales de ${esc(rangoTxt)}">
-      <div class="kpi"><small>Proyectos con movimiento</small><b>${fmt(conRango.length)}</b><span>de ${fmt(rows.length)} filtrados</span></div>
+      <div class="kpi"><small>Proyectos con movimiento</small><b>${fmt(conRango.length)}</b><span>de ${fmt(todas.length)} filtrados</span></div>
       ${NEGS.map(n => `<div class="kpi"><small>${icoNeg(n, 16)}${NEG[n].n}</small><b>${fmt(tot[n])}</b><span>${NEG[n].u === 'u' ? 'unidades' : 'm³'}</span></div>`).join('')}
       <p class="kpi-nota">${esc(rangoTxt)} · según los filtros</p>
     </section>
@@ -351,9 +352,10 @@ function pintar() {
     <div class="tabla-w">
       <table class="tabla">
         <thead><tr>${th('cliente', 'Cliente / Proyecto')}${D.esAsesor ? '' : th('asesor', 'Asesor')}${th('estado', 'Estado')}${th('productos', 'Productos')}${th('rango', 'En el rango', 'num')}${th('inicio', 'Inicio')}${th('act', 'Actualizado')}</tr></thead>
-        <tbody>${rows.length ? rows.slice(0, V.max || 150).map(fila).join('') : `<tr><td colspan="8" class="vacio">${D.proyectos.length ? 'Ningún proyecto con estos filtros.' : 'Aún no hay proyectos registrados.'}</td></tr>`}</tbody>
+        <tbody>${rows.length ? rows.slice(0, V.max || 150).map(fila).join('') : `<tr><td colspan="8" class="vacio">${D.proyectos.length ? (ocultos ? 'Ningún proyecto con volumen en ' + esc(rangoTxt) + '.' : 'Ningún proyecto con estos filtros.') : 'Aún no hay proyectos registrados.'}</td></tr>`}</tbody>
       </table>
     </div>
+    ${ocultos ? `<button type="button" class="mv-btn ver-ocultos" data-accion="ver-todos">${V.verTodos ? 'Ocultar los ' + fmt(ocultos) + ' proyectos sin volumen en ' + esc(rangoTxt) : 'Mostrar también ' + fmt(ocultos) + (ocultos === 1 ? ' proyecto' : ' proyectos') + ' sin volumen en ' + esc(rangoTxt)}</button>` : ''}
     ${rows.length > (V.max || 150) ? `<button type="button" class="mv-btn" data-accion="mas">Ver ${Math.min(150, rows.length - (V.max || 150))} más (de ${rows.length})</button>` : ''}
 
     <section class="tm">
@@ -426,17 +428,21 @@ function fila(r) {
 function detalle(p) {
   const ek = estadoK(p.estado), ed = puedeEditar(p);
   const lineas = (p.lineas || []).map(l => {
-    const ks = mesesDe(l.mes, l.plazo), max = Math.max(1, ...ks.map(k => Number(l.m[k]) || 0));
+    const ks = mesesDe(l.mes, l.plazo), max = Math.max(1, ...ks.map(k => Number(l.m[k]) || 0)), u = NEG[l.neg].u;
+    const facHoy = l.fac && l.fac[R.hoy] !== undefined ? `<span class="fac-hoy">Facturado en ${fmtMes(R.hoy)} (SAP): <b>${fmt(l.fac[R.hoy])} ${u}</b> de ${fmt(l.m[R.hoy] || 0)} ${u} proyectados</span>` : '';
+    const tit = k => l.plan && l.plan[k] !== undefined ? `${fmtMes(k)}: ${fmt(l.m[k] || 0)} ${u} facturados en SAP (proyectado: ${fmt(l.plan[k])} ${u})` : `${fmtMes(k)}: ${fmt(l.m[k] || 0)} ${u}`;
     return `<div class="dl">
-      <div class="dl-h">${icoNeg(l.neg, 18)}<b>${NEG[l.neg].n}${l.cat ? ' · ' + esc(l.cat) : ''}</b><span>${fmt(l.total)} ${NEG[l.neg].u} · ${fmtMes(l.mes)} · ${l.plazo} ${l.plazo === 1 ? 'mes' : 'meses'}</span><span class="pend${pendiente(l) ? '' : ' cero'}">Pendiente: <b>${fmt(pendiente(l))} ${NEG[l.neg].u}</b> desde ${fmtMes(R.hoy)}</span></div>
-      <div class="barras">${ks.map(k => `<div class="b${F.meses.has(k) ? ' en' : ''}" title="${fmtMes(k)}: ${fmt(l.m[k] || 0)} ${NEG[l.neg].u}"><i style="height:${Math.max(2, (Number(l.m[k]) || 0) / max * 100)}%"></i><span>${fmtMesCorto(k)}</span></div>`).join('')}</div>
+      <div class="dl-h">${icoNeg(l.neg, 18)}<b>${NEG[l.neg].n}${l.cat ? ' · ' + esc(l.cat) : ''}</b><span>${fmt(l.total)} ${NEG[l.neg].u} · ${fmtMes(l.mes)} · ${l.plazo} ${l.plazo === 1 ? 'mes' : 'meses'}</span><span class="pend${pendiente(l) ? '' : ' cero'}">Pendiente: <b>${fmt(pendiente(l))} ${NEG[l.neg].u}</b> desde ${fmtMes(R.hoy)}</span>${facHoy}</div>
+      <div class="barras">${ks.map(k => `<div class="b${F.meses.has(k) ? ' en' : ''}${l.plan && l.plan[k] !== undefined ? ' fac' : ''}" title="${esc(tit(k))}"><i style="height:${Math.max(2, (Number(l.m[k]) || 0) / max * 100)}%"></i><span>${fmtMesCorto(k)}</span></div>`).join('')}</div>
     </div>`;
   }).join('');
   return `<div class="det">
-    <div class="det-sap">${p.sap ? `Cliente en SAP: <b>${esc(p.sap)}</b>${p.sapCod ? ' · ' + esc(p.sapCod) : ''}` : '<span class="nota">Cliente aún sin vincular a SAP.</span>'}${ed && p.cliente ? ` <button type="button" class="btn ghost" data-sap-cli="${esc(p.id)}">${p.sap ? 'Cambiar' : 'Buscar en SAP'}</button>` : ''}</div>
+    <div class="det-sap">${p.sap ? `Cliente en SAP: <b>${esc(p.sap)}</b>${p.sapCod ? ' · ' + esc(p.sapCod) : ''}` : '<span class="nota">Cliente aún sin vincular a SAP.' + (estadoK(p.estado) === 'ganado' ? ' Vincúlelo para ver lo que se le va facturando.' : '') + '</span>'}${ed && p.cliente ? ` <button type="button" class="btn ghost" data-sap-cli="${esc(p.id)}">${p.sap ? 'Cambiar' : 'Buscar en SAP'}</button>` : ''}</div>
+    ${p.sapMes && p.sapMes.u && p.sapMes.u.length ? `<div class="det-fac"><b>Facturado a este cliente en ${fmtMes(p.sapMes.mes)} (SAP):</b> ${p.sapMes.u.map(x => `<span>${esc(UNI_SAP[x[0]] ? UNI_SAP[x[0]][0] : x[0])} <b>${fmt(x[2])}${UNI_SAP[x[0]] && UNI_SAP[x[0]][1] ? ' ' + UNI_SAP[x[0]][1] : ''}</b> · L ${fmt(x[1])}</span>`).join('')}<small>Todo lo facturado al cliente este mes, de cualquier proyecto.</small></div>` : ''}
     <div class="det-datos">${[p.segmento, p.planta ? 'Planta ' + String(p.planta).replace(/^Duracreto\s*-\s*Planta\s*/i, '') : '', p.comp ? 'Competencia: ' + p.comp : '', p.notas].filter(Boolean).map(t => `<span>${esc(t)}</span>`).join('')}</div>
     ${lineas}
     ${(p.lineas || []).some(l => l.desdeFila) ? '<p class="nota">Datos tomados de la fila del proyecto (aún sin líneas guardadas).</p>' : ''}
+    ${(p.lineas || []).some(l => l.sapSust) ? '<p class="nota"><span class="fac-pt"></span>Los meses cerrados muestran lo que SAP facturó a este cliente (en verde); lo proyectado aparece al pasar el dedo o el cursor.</p>' : ''}
     <div class="acc">
       ${ed ? `<div class="estsel" role="group" aria-label="Estado">${['perspectiva', 'ganado', 'competencia', 'perdido'].map(k => `<button type="button" data-est-p="${esc(p.id)}" data-est-v="${k}" aria-pressed="${ek === k}"><i class="e-${k}"></i>${estadoN(k)}</button>`).join('')}</div>` : ''}
       <span style="flex:1"></span>
@@ -445,6 +451,9 @@ function detalle(p) {
       ${ed ? `<button type="button" class="mv-btn primario" data-editar="${esc(p.id)}">Editar</button>` : ''}
     </div></div>`;
 }
+/** Unidades de SAP (Dashboard) → nombre y unidad para el detalle. */
+const UNI_SAP = { 'Concreto': ['Concreto', 'm³'], 'Servicios de Concreto': ['Servicios adicionales', 'serv.'], 'Bloques': ['Bloques', 'u'], 'Agregados': ['Agregados', 'm³'],
+  'Prefabricados Menores': ['Prefabricados menores', 'u'], 'Tuberías': ['Tuberías', 'u'], 'Prefabricados Mayores': ['Prefabricados mayores', 'ml'] };
 /** Volumen aún pendiente de una línea: lo de este mes en adelante. */
 function pendiente(l) { let s = 0; Object.keys(l.m || {}).forEach(k => { if (k >= R.hoy) s += Number(l.m[k]) || 0; }); return s; }
 function totalesPorMes(rows) {
@@ -470,7 +479,7 @@ function textoFiltros() {
   return out;
 }
 async function descargarPdf(b) {
-  const rows = ordenar(filas()), tot = { concreto: 0, bloques: 0, agregados: 0, prefabricados: 0 };
+  const rows = ordenar(filas().filter(r => V.verTodos || r.hay)), tot = { concreto: 0, bloques: 0, agregados: 0, prefabricados: 0 };
   rows.forEach(r => NEGS.forEach(n => { tot[n] += r.r[n]; }));
   const ks = mesesSel(), t = {}; NEGS.forEach(n => { t[n] = {}; });
   rows.forEach(r => (r.p.lineas || []).filter(lineaEnFiltro).forEach(l => ks.forEach(m => { t[l.neg][m] = (t[l.neg][m] || 0) + (Number(l.m[m]) || 0); })));
@@ -653,6 +662,7 @@ function eventosLista() {
       if (b.dataset.vista) { V.vista = b.dataset.vista; pintar(); if (V.vista === 'seguimiento' && !V.seg) cargarSeguimiento(); return; }
       if (b.dataset.segAbrir !== undefined) { V.segAbierto = V.segAbierto === b.dataset.segAbrir ? '' : b.dataset.segAbrir; pintar(); return; }
       if (a === 'mas') { V.max = (V.max || 150) + 150; pintar(); return; }
+      if (a === 'ver-todos') { V.verTodos = !V.verTodos; quieto(pintar); return; }
       if (a === 'tm') { V.tm = !V.tm; pintar(); return; }
       if (a === 'ver-filtros') { V.verFiltros = !V.verFiltros; pintar(); return; }
       if (a === 'limpiar') { Object.assign(F, { q: '', asesor: '', zona: '', seg: '', prod: '' }); F.estados.clear(); pintar(); return; }
