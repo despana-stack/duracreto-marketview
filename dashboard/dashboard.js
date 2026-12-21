@@ -21,7 +21,7 @@
   const NOM_U = { 'Servicios de Concreto': 'Servicios adicionales', 'Otros / sin meta': 'Otros' };   // solo lo que se muestra (Diego, 05/12/2026)
   const nomU = u => NOM_U[u] || u;
   // Proyección de cierre en vivo (Diego y Daniel, 14/12/2026; servidor: DashboardCruce.gs):
-  //   facturado + ganado pendiente × (1 + adicional) + concreto pendiente × (1 + adicional) × servicios. Lo que está en negociación no se suma.
+  //   facturado + ganado pendiente + negociación del mes × factor + servicios (7 % del concreto de ambos) + ajustes (21/12/2026).
   const PCFG = () => (D && D.proyCfg) || { adicional: 0.30, servicios: 0.07, servPartes: [{ pct: 0.04, precio: 515.01 }, { pct: 0.03, precio: 343.72 }] };
   const pctTxt = x => Math.round(x * 100) + ' %';
   const UM = { 'Concreto': 'm³', 'Servicios de Concreto': 'm³', 'Bloques': 'unid', 'Prefabricados Menores': 'unid', 'Tuberías': 'unid', 'Agregados': 'm³', 'Prefabricados Mayores': 'ml' };
@@ -29,7 +29,7 @@
   let raiz = null, C = null, P = null, D = null, generacion = 0, cargando = false, tBusca = 0, tAncho = 0, ro = null;
   const memo = new Map();                       // paquetes por rango, solo en memoria (se vacía con «Actualizar»)
   const est = { preset: 'mes', desde: null, hasta: null, plantas: [], zona: '', asesores: [], vista: 'L', unidad: null,
-    mesGraf: null, tabla: false, q: '', estado: '', unidadF: '', pagina: 0, filtrosAbiertos: false, pop: '' };
+    mesGraf: null, tabla: false, q: '', estado: 'Ganado', unidadF: '', pagina: 0, filtrosAbiertos: false, pop: '' };
   let X = null;                                  // índices y resultados del último cálculo
 
   /* ===================== Utilidades ===================== */
@@ -291,11 +291,13 @@
   }
   /** Lo adicional de la proyección sobre lo pendiente (opc con meses abiertos): adicional fuera de la app y servicios adicionales. */
   function adicionales(opc) {
-    const c = PCFG(), us = usDe(opc), A = 1 + c.adicional;
-    const pg = perspectivas('Ganado', opc);
-    let p = pg.porFact * A;
+    // Factor de conversión (Diego, 21/12/2026): sobre lo que está EN NEGOCIACIÓN del mes, no sobre lo ganado.
+    const c = PCFG(), us = usDe(opc), f = c.adicional;
+    const pg = perspectivas('Ganado', opc), pn = perspectivas('Perspectiva', opc);
+    let p = pg.porFact + pn.porFact * f;
     if (!us || us.has('Servicios de Concreto')) {
-      const conc = perspectivas('Ganado', Object.assign({}, opc, { us: ['Concreto'] })).pendConcL * A;   // siempre en Lempiras
+      const oc = Object.assign({}, opc, { us: ['Concreto'] });
+      const conc = perspectivas('Ganado', oc).pendConcL + perspectivas('Perspectiva', oc).pendConcL * f;   // siempre en Lempiras
       p += vol() ? conc * c.servPartes.reduce((s, x) => s + x.pct / x.precio, 0) : conc * c.servicios;
     }
     // ajustes acordados por unidad (DashboardAjustes.gs): ya vienen calculados del servidor, sin el adicional; sin filtro de planta
@@ -520,8 +522,8 @@
         'Solo lo ganado que falta por facturar (Diego, 17/12/2026): el volumen del mes de los proyectos en estado Ganado de MarketView, valorado a precio promedio de la zona, menos lo que SAP ya le facturó a su cliente. Lo ya facturado está en «Facturado real», así que Facturado real + esta caja no se suman dos veces. Ganado total del mes (facturado y pendiente): ' + fv(vol() ? fu.ganado : g.total) + '. Las perspectivas en negociación no se cuentan aquí.')}
       ${hayFijo() ? kpi('Proyección de cierre', fv(pro), 'Proyección de Gerencia Comercial al ' + esc(D.proyFija.fecha_txt), '', '',
         'Solo en diciembre: proyección fija de Gerencia Comercial (Excel de Daniel Cárcamo del ' + D.proyFija.fecha_txt + '): volumen proyectado por asesor y unidad × precio promedio de la zona del Forecast. No se le suma lo facturado ni las perspectivas, pero nunca queda por debajo de lo ya facturado en cada asesor y unidad. Servicios adicionales = 7 % del concreto proyectado. Con filtro de planta se usa la fórmula normal.')
-        : kpi('Proyección de cierre', fv(pro), cerrado ? 'Mes cerrado: facturado final' : 'Facturado + ganado pendiente + servicios' + ((D.ajustes || []).length ? ' + ajustes' : '') + ' <b>+' + pctTxt(PCFG().adicional) + ' factor de conversión de perspectivas en negociación a ganadas</b>', '', '',
-        'Proyección = facturado real + ganado pendiente de facturar × (1 + ' + pctTxt(PCFG().adicional) + ') + servicios adicionales (' + pctTxt(PCFG().servicios) + ' del concreto pendiente). Ganado pendiente: el volumen del mes de cada proyecto Ganado de Mis proyectos (volumen × precio promedio de la zona) menos lo que SAP ya le facturó a su cliente; el cliente se cruza por el «Cliente SAP» vinculado o por el nombre. El ' + pctTxt(PCFG().adicional) + ' es el factor de conversión: lo que se espera que pase de negociación a ganado y se facture en el mes, sobre lo ganado pendiente. Las perspectivas en negociación no se suman directamente. En un mes cerrado la proyección es el facturado.')}
+        : kpi('Proyección de cierre', fv(pro), cerrado ? 'Mes cerrado: facturado final' : 'Facturado + ganado pendiente + servicios' + ((D.ajustes || []).length ? ' + ajustes' : '') + ' <b>+ ' + pctTxt(PCFG().adicional) + ' de lo que está en negociación (factor de conversión)</b>', '', '',
+        'Proyección = facturado real + ganado pendiente de facturar + lo que está en negociación en el mes × ' + pctTxt(PCFG().adicional) + ' (factor de conversión) + servicios adicionales (' + pctTxt(PCFG().servicios) + ' del concreto de ambos) + ajustes acordados. Ganado pendiente: el volumen del mes de cada proyecto Ganado de Mis proyectos (volumen × precio promedio de la zona) menos lo que SAP ya le facturó a su cliente; el cliente se cruza por el «Cliente SAP» vinculado o por el nombre. El ' + pctTxt(PCFG().adicional) + ' es el factor de conversión: la parte de lo que está en negociación que se espera ganar y facturar en el mes. Lo ganado pendiente se suma completo, una sola vez. El detalle línea por línea está en «Ganado pendiente y negociación», más abajo. En un mes cerrado la proyección es el facturado.')}
     </section>`;
   }
 
@@ -567,7 +569,7 @@
     const ritmoTxt = X.mesesVal.length ? (todosCerrados() ? 'Mes cerrado: ritmo esperado 100 %' : (() => { const m = X.mesesVal.filter(x => !x.cerrado && !x.futuro).pop(); return m && m.ritmo_al ? 'Ritmo esperado al ' + fechaCorta(m.ritmo_al) + ': ' + fp(R.ritmo) : 'Ritmo esperado: ' + fp(R.ritmo); })()) : '';
     const sinMeta = R.pendientes.length && R.ksMeta.length ? `<p class="dash-nota">Meta de ${esc(pendTxt(R.pendientes))} pendiente de cargar; el cumplimiento y el estatus usan solo los meses con meta.</p>` : '';
     return `<section class="mv-card dash-sec dash-un" aria-label="Unidades de negocio">
-      ${cab('Unidades de negocio', esc(ritmoTxt) + (ritmoTxt ? ' · ' : '') + (hayFijo() ? 'Proyección de diciembre: la de Gerencia Comercial (' + esc(D.proyFija.fecha_txt) + ')' : 'Proyección = facturado + ganado pendiente + ' + pctTxt(PCFG().adicional) + ' + servicios') + ' · toque una unidad para ver el detalle' + infoI('Ganado por facturar = lo ganado del mes que SAP todavía no le factura al cliente (cruce por cliente). La proyección le suma un ' + pctTxt(PCFG().adicional) + ' de factor de conversión de perspectivas en negociación a ganadas y los servicios adicionales (' + pctTxt(PCFG().servicios) + ' del concreto pendiente). En un mes cerrado la proyección es el facturado. Ritmo esperado = horas hábiles transcurridas ÷ horas hábiles del mes (lunes a viernes 9 h, sábado 4 h, domingo 0). Estatus: cumplimiento ÷ ritmo esperado (100 % o más En ritmo; 85 % o más En riesgo).') + (vol() ? ' · Volumen' : ''))}
+      ${cab('Unidades de negocio', esc(ritmoTxt) + (ritmoTxt ? ' · ' : '') + (hayFijo() ? 'Proyección de diciembre: la de Gerencia Comercial (' + esc(D.proyFija.fecha_txt) + ')' : 'Proyección = facturado + ganado pendiente + ' + pctTxt(PCFG().adicional) + ' de la negociación + servicios') + ' · toque una unidad para ver el detalle' + infoI('Ganado por facturar = lo ganado del mes que SAP todavía no le factura al cliente (cruce por cliente). La proyección le suma el ' + pctTxt(PCFG().adicional) + ' de lo que está en negociación (factor de conversión) y los servicios adicionales (' + pctTxt(PCFG().servicios) + ' del concreto). En un mes cerrado la proyección es el facturado. Ritmo esperado = horas hábiles transcurridas ÷ horas hábiles del mes (lunes a viernes 9 h, sábado 4 h, domingo 0). Estatus: cumplimiento ÷ ritmo esperado (100 % o más En ritmo; 85 % o más En riesgo).') + (vol() ? ' · Volumen' : ''))}
       <div class="dash-leyenda" aria-hidden="true"><span><i class="lf"></i>Facturado</span><span><i class="lg"></i>Ganado por facturar</span><span><i class="lr"></i>Ritmo esperado</span><span><i class="lm"></i>Meta</span></div>
       <div class="dash-tbl" role="table" aria-label="Unidades de negocio">
         <div class="dash-r dash-rh" role="row"><div class="c-n" role="columnheader">Unidad</div><div class="c-b" role="columnheader">Avance</div><div class="c-m" role="columnheader">Meta</div><div class="c-f" role="columnheader">Facturado</div><div class="c-c" role="columnheader">Cumpl.</div><div class="c-g" role="columnheader">Ganado por facturar</div><div class="c-p" role="columnheader">Proyección</div><div class="c-e" role="columnheader">Estatus</div></div>
@@ -706,7 +708,7 @@
     return `<section class="mv-card dash-sec dash-est-s" aria-label="Perspectivas por estado">
       ${cab('Perspectivas por estado', 'Proyectos de MarketView' + (vol() ? ' · ' + esc(nomU(est.unidad)) : ''))}
       ${filas || '<p class="dash-nota">No hay proyectos con volumen en este período y filtro.</p>'}
-      <p class="dash-nota">${hayFijo() ? 'En diciembre la proyección de cierre es la de Gerencia Comercial; corrija sus números en Proyectos para que coincidan.' : 'En la proyección se suma lo ganado que SAP aún no factura, más un ' + pctTxt(PCFG().adicional) + ' de factor de conversión de perspectivas en negociación a ganadas y los servicios adicionales.'}</p></section>`;
+      <p class="dash-nota">${hayFijo() ? 'En diciembre la proyección de cierre es la de Gerencia Comercial; corrija sus números en Proyectos para que coincidan.' : 'En la proyección se suma lo ganado que SAP aún no factura, el ' + pctTxt(PCFG().adicional) + ' de lo que está en negociación (factor de conversión) y los servicios adicionales.'}</p></section>`;
   }
 
   /* ===================== Ranking de asesores ===================== */
@@ -775,27 +777,65 @@
     });
     return o.sort((a, b) => (b.m - a.m) || (b.v - a.v));
   }
+  /**
+   * «Ganado pendiente y negociación» (Diego, 21/12/2026): la lista que explica la proyección.
+   *  · Ganado pendiente: por proyecto, total del mes, lo entregado (facturado en SAP) y lo pendiente; la suma = caja «Perspectivas ganadas pendientes».
+   *  · En negociación: volumen y monto del mes y el monto × factor de conversión (lo que entra a la proyección).
+   * Solo meses abiertos del rango (un mes cerrado ya no tiene nada pendiente).
+   */
+  function lineasPend(estado) {
+    const F = filtros(), ms = new Set(X.mesesVal.map(m => m.k).filter(k => avance(k) < 1)), f = PCFG().adicional, q = norm(est.q), o = [];
+    D.proy.forEach(e => {
+      if (e.estado !== estado || !F.proy(e)) return;
+      if (vol() && est.unidad && e.unidad !== est.unidad) return;
+      if (est.unidadF && e.unidad !== est.unidadF) return;
+      if (q && norm([e.cliente, e.proyecto, e.producto, e.asesor, e.planta, e.competidor, e.id].join(' ')).indexOf(q) < 0) return;
+      let tL = 0, tV = 0, yL = 0, yV = 0;
+      Object.keys(e.mm || {}).forEach(k => {
+        if (!ms.has(k)) return;
+        const mm = Number(e.mm[k]) || 0, vm = Number((e.vm || {})[k]) || 0, ya = estado === 'Ganado' ? Math.min(mm, Number((e.fm || {})[k]) || 0) : 0;
+        tL += mm; tV += vm; yL += ya; yV += mm > 0 ? vm * ya / mm : 0;
+      });
+      if (tL <= 0.5 && tV <= 0) return;
+      const x = Object.assign({}, e, { tL: tL, tV: tV, yL: yL, yV: yV, pL: tL - yL, pV: tV - yV, cL: tL * f, cV: tV * f });
+      if (estado === 'Ganado' && x.pL < 0.5) return;
+      o.push(x);
+    });
+    const k = estado === 'Ganado' ? 'pL' : 'tL';
+    return o.sort((a, b) => b[k] - a[k]);
+  }
   function seccionProyectos() {
-    const ps = proyectosRango();
-    const grupos = {}; ps.forEach(p => { const e = p.estado || 'Sin estado'; (grupos[e] = grupos[e] || { n: 0, m: 0, v: 0 }); grupos[e].n++; grupos[e].m += p.m; grupos[e].v += p.v; });
-    const orden = ['Ganado', 'Perspectiva', 'Competencia'];
-    const estados = Object.keys(grupos).sort((a, b) => (orden.indexOf(a) + 1 || 9) - (orden.indexOf(b) + 1 || 9));
-    const opciones = (lista, actual, todos, est_) => `<option value="">${todos}</option>` + lista.map(x => `<option value="${esc(x)}"${x === actual ? ' selected' : ''}>${esc(est_ ? etiquetaEstado(x) : x)}</option>`).join('');
-    const unicos = k => [...new Set(ps.map(p => p[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
-    return `<section class="mv-card dash-sec dash-proy" aria-label="Proyectos">
-      ${cab('Perspectivas y proyectos', ps.length + ' proyectos · montos de ' + esc(rangoTxt()))}
-      <div class="dash-chips">${estados.map(e => `<button type="button" class="dash-chip ${claseEstado(e)}" data-acc="estado" data-v="${esc(e)}" aria-pressed="${est.estado === e}"><i></i>${esc(etiquetaEstado(e))} <b>${grupos[e].n}</b><span>${fm(grupos[e].m)}</span></button>`).join('')}</div>
+    const g = lineasPend('Ganado'), n = lineasPend('Perspectiva'), f = PCFG().adicional;
+    const sum = (xs, k) => xs.reduce((s, x) => s + x[k], 0);
+    const gV = vol() ? sum(g, 'pV') : sum(g, 'pL'), nT = vol() ? sum(n, 'tV') : sum(n, 'tL');
+    const unicos = [...new Set(g.concat(n).map(p => p.unidad).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+    const factor = D.puedeFactor
+      ? `<div class="dash-factor"><label>Factor de conversión <input class="mv-input" type="number" min="0" max="100" step="1" value="${Math.round(f * 1000) / 10}" data-factor aria-label="Factor de conversión en %"> %</label><button type="button" class="mv-btn" data-acc="factor">Guardar</button>${D.factorCambio ? `<small>Último cambio: ${esc(D.factorCambio.por)} · ${esc(fecha(D.factorCambio.en))} ${esc(String(D.factorCambio.en).slice(11, 16))}</small>` : ''}</div>`
+      : `<div class="dash-factor"><span>Factor de conversión: <b>${pctTxt(f)}</b></span></div>`;
+    return `<section class="mv-card dash-sec dash-proy" aria-label="Ganado pendiente y negociación">
+      ${cab('Ganado pendiente y negociación', 'Lo que explica la proyección de ' + esc(rangoTxt()) + ' · solo meses abiertos')}
+      <div class="dash-chips">
+        <button type="button" class="dash-chip ok" data-acc="estado" data-v="Ganado" aria-pressed="${est.estado === 'Ganado'}"><i></i>Ganado pendiente <b>${g.length}</b><span>${fv(gV)}</span></button>
+        <button type="button" class="dash-chip info" data-acc="estado" data-v="Perspectiva" aria-pressed="${est.estado === 'Perspectiva'}"><i></i>En negociación <b>${n.length}</b><span>${fv(nT)} · ${pctTxt(f)} = ${fv(nT * f)}</span></button>
+      </div>
+      ${factor}
       <div class="dash-filtros">
         <input class="mv-input dash-q" type="search" placeholder="Buscar cliente, proyecto o producto" value="${esc(est.q)}" aria-label="Buscar proyectos">
-        <select class="mv-input" data-filtro="estado" aria-label="Estado">${opciones(estados, est.estado, 'Todos los estados', true)}</select>
-        <select class="mv-input" data-filtro="unidadF" aria-label="Unidad">${opciones(unicos('unidad'), est.unidadF, 'Todas las unidades')}</select>
+        <select class="mv-input" data-filtro="unidadF" aria-label="Unidad"><option value="">Todas las unidades</option>${unicos.map(u => `<option value="${esc(u)}"${u === est.unidadF ? ' selected' : ''}>${esc(u)}</option>`).join('')}</select>
       </div>
       <div class="dash-lista" aria-live="polite"></div></section>`;
   }
-  function filtradosProy() {
-    const q = norm(est.q);
-    return proyectosRango().filter(p => (!est.estado || (p.estado || 'Sin estado') === est.estado) && (!est.unidadF || p.unidad === est.unidadF)
-      && (!q || norm([p.cliente, p.proyecto, p.producto, p.asesor, p.planta, p.competidor].join(' ')).indexOf(q) >= 0));
+  async function guardarFactor() {
+    const i = raiz.querySelector('[data-factor]'); if (!i) return;
+    const pct = Number(i.value);
+    if (!isFinite(pct) || pct < 0 || pct > 100) { C.aviso && C.aviso('El factor debe estar entre 0 % y 100 %.', 'error'); return; }
+    const b = raiz.querySelector('[data-acc="factor"]'); if (b) { b.disabled = true; b.textContent = 'Guardando…'; }
+    try {
+      const r = await C.api('dashboard.guardarFactor', { pct: pct });
+      D.proyCfg = Object.assign({}, D.proyCfg || {}, { adicional: r.adicional });
+      C.aviso && C.aviso('Factor de conversión: ' + pctTxt(r.adicional) + '. La proyección ya lo usa.');
+      cargar(false);
+    } catch (e) { C.aviso && C.aviso((e && e.message) || 'No se pudo guardar el factor.', 'error'); if (b) { b.disabled = false; b.textContent = 'Guardar'; } }
   }
   /** «PRY-0001 ↗»: abre el proyecto en el módulo Proyectos de MarketView (solo si el usuario tiene ese módulo). */
   function enlaceProyecto(p) {
@@ -813,18 +853,34 @@
       <div class="dash-pr-r" role="cell"><span class="dash-et">Precio</span><span title="${esc(p.fuente_precio ? 'Precio usado: ' + p.fuente_precio : '')}">${num(p.precio_usado) ? fl(p.precio_usado) : '—'}</span></div>
       <div class="dash-pr-m" role="cell"><span class="dash-et">Monto</span><b>${fm(p.m)}</b></div></div>`;
   }
+  function filaPend(p, gan) {
+    const al = (p.alertas || []).length ? `<span class="dash-alerta" title="${esc(p.alertas.join(' · '))}">${IC.alerta}<span class="dash-sr">${esc(p.alertas.join(', '))}</span></span>` : '';
+    const c = (et, v, b) => `<div class="dash-pr-v" role="cell"><span class="dash-et">${et}</span>${b ? '<b>' + v + '</b>' : v}</div>`;
+    return `<div class="dash-pr dash-pr7" role="row">
+      <div class="dash-pr-p" role="cell"><b>${esc(p.proyecto || '—')}</b>${al}<small>${esc(p.cliente || '')}${gan && p.sapCruce ? ' · SAP: ' + esc(p.sapCruce) : ''}</small>${enlaceProyecto(p)}</div>
+      <div class="dash-pr-a" role="cell">${esc(p.asesor || '—')}<small>${esc(p.zona || '')}</small></div>
+      <div class="dash-pr-u" role="cell">${esc(p.unidad || '—')}<small>${esc(p.producto || '')}${p.planta ? ' · ' + esc(p.planta) : ''}</small></div>
+      ${gan ? c('Total del mes', fn(p.tV, p.um)) + c('Entregado', fn(p.yV, p.um)) + c('Pendiente', fn(p.pV, p.um)) + c('Monto pendiente', vol() ? fn(p.pV, p.um) : fm(p.pL), true)
+            : c('Volumen del mes', fn(p.tV, p.um)) + c('Precio', num(p.precio_usado) ? fl(p.precio_usado) : '—') + c('Monto del mes', fm(p.tL)) + c(pctTxt(PCFG().adicional) + ' conversión', vol() ? fn(p.cV, p.um) : fm(p.cL), true)}</div>`;
+  }
   function pintarProyectos() {
     const caja = raiz.querySelector('.dash-lista'); if (!caja) return;
-    const lista = filtradosProy(), total = lista.length, pags = Math.max(1, Math.ceil(total / POR_PAGINA));
+    const gan = est.estado !== 'Perspectiva', lista = lineasPend(gan ? 'Ganado' : 'Perspectiva'), total = lista.length, pags = Math.max(1, Math.ceil(total / POR_PAGINA));
     est.pagina = Math.min(est.pagina, pags - 1);
     const desde = est.pagina * POR_PAGINA, pag = lista.slice(desde, desde + POR_PAGINA);
-    caja.innerHTML = total ? `<div class="dash-tabla" role="table" aria-label="Proyectos">
-        <div class="dash-pr dash-pr-h" role="row"><div role="columnheader">Proyecto · cliente</div><div role="columnheader">Asesor</div><div role="columnheader">Unidad · producto</div><div role="columnheader">Estado</div><div role="columnheader">Volumen</div><div role="columnheader">Precio</div><div role="columnheader">Monto</div></div>
-        ${pag.map(filaProyecto).join('')}</div>
+    const s = k => lista.reduce((a, x) => a + x[k], 0), f = PCFG().adicional;
+    const cab = gan ? ['Proyecto · cliente', 'Asesor', 'Unidad · producto', 'Total del mes', 'Entregado (SAP)', 'Pendiente', 'Monto pendiente']
+      : ['Proyecto · cliente', 'Asesor', 'Unidad · producto', 'Volumen del mes', 'Precio', 'Monto del mes', pctTxt(f) + ' conversión'];
+    const suma = gan
+      ? `<div class="dash-suma"><span>${total} ${total === 1 ? 'línea' : 'líneas'}${est.q || est.unidadF ? ' (filtradas)' : ''} · total ${fv(vol() ? s('tV') : s('tL'))} · entregado ${fv(vol() ? s('yV') : s('yL'))}</span><b>Ganado pendiente: ${fv(vol() ? s('pV') : s('pL'))}</b><small>${est.q || est.unidadF ? 'Sin filtros de búsqueda o unidad, esta suma es la caja «Perspectivas ganadas pendientes».' : '= caja «Perspectivas ganadas pendientes»'}</small></div>`
+      : `<div class="dash-suma"><span>${total} ${total === 1 ? 'línea' : 'líneas'} en negociación · monto del mes ${fv(vol() ? s('tV') : s('tL'))}</span><b>Entra a la proyección: ${fv(vol() ? s('cV') : s('cL'))} (${pctTxt(f)})</b><small>Más los servicios del 7 % sobre la parte de concreto.</small></div>`;
+    caja.innerHTML = suma + (total ? `<div class="dash-tabla" role="table" aria-label="${gan ? 'Ganado pendiente' : 'En negociación'}">
+        <div class="dash-pr dash-pr7 dash-pr-h" role="row">${cab.map((t, i) => `<div role="columnheader"${i > 2 ? ' class="num"' : ''}>${t}</div>`).join('')}</div>
+        ${pag.map(p => filaPend(p, gan)).join('')}</div>
       <div class="dash-pag"><span>${desde + 1}–${desde + pag.length} de ${total}</span>
         <button type="button" class="mv-btn" data-acc="pag" data-v="-1"${est.pagina ? '' : ' disabled'}>Anterior</button>
         <button type="button" class="mv-btn" data-acc="pag" data-v="1"${est.pagina < pags - 1 ? '' : ' disabled'}>Siguiente</button></div>`
-      : '<p class="dash-nota">Ningún proyecto coincide con la búsqueda.</p>';
+      : `<p class="dash-nota">${gan ? 'No hay ganado pendiente de facturar con estos filtros.' : 'No hay proyectos en negociación con estos filtros.'}</p>`);
   }
 
   /* ---------- Panel de un asesor ---------- */
@@ -944,7 +1000,8 @@
     else if (acc === 'planta') { const i = est.plantas.indexOf(v); if (i >= 0) est.plantas.splice(i, 1); else est.plantas.push(v); filtrosCambiaron(false); }
     else if (acc === 'asesor') abrirAsesor(v);
     else if (acc === 'unidad-fila') detalleUnidad(b, v);
-    else if (acc === 'estado') { est.estado = est.estado === v ? '' : v; est.pagina = 0; sincronizarFiltros(); pintarProyectos(); }
+    else if (acc === 'estado') { est.estado = v; est.pagina = 0; sincronizarFiltros(); pintarProyectos(); }
+    else if (acc === 'factor') guardarFactor();
     else if (acc === 'pag') { est.pagina = Math.max(0, est.pagina + Number(v)); pintarProyectos(); const s = raiz.querySelector('.dash-proy'); s && s.scrollIntoView({ block: 'start', behavior: mqMov.matches ? 'auto' : 'smooth' }); }
     else if (acc === 'proyecto') { cerrarPanel(); C.abrir('proyectos', { editar: v }); }
     else if (acc === 'cerrar') cerrarPanel();
@@ -1037,7 +1094,7 @@
         raiz.innerHTML = '';
       }
       raiz = null; C = null; P = null; D = null; X = null; G = null; memo.clear();
-      Object.assign(est, { preset: 'mes', desde: null, hasta: null, plantas: [], zona: '', asesores: [], vista: 'L', unidad: null, mesGraf: null, tabla: false, q: '', estado: '', unidadF: '', pagina: 0, filtrosAbiertos: false, pop: '' });
+      Object.assign(est, { preset: 'mes', desde: null, hasta: null, plantas: [], zona: '', asesores: [], vista: 'L', unidad: null, mesGraf: null, tabla: false, q: '', estado: 'Ganado', unidadF: '', pagina: 0, filtrosAbiertos: false, pop: '' });
     }
   });
 })();

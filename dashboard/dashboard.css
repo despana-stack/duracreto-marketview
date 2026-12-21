@@ -389,3 +389,14 @@
 /* Aviso de carga al cambiar el rango (11/12/2026) */
 .dash-chip-carga{position:sticky;top:8px;z-index:30;margin:0 auto 10px;width:max-content;max-width:92%;display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:var(--fg,#12130F);color:var(--bg,#fff);font-size:13px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.2)}
 .dash-yo{display:inline-flex;align-items:center;min-height:38px;font-weight:700}
+/* Ganado pendiente y negociación (Diego, 21/12/2026) */
+.dash-suma{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:4px 0 10px;padding:10px 12px;border-radius:12px;background:var(--surface2);font-size:12.5px;color:var(--muted)}
+.dash-suma b{margin-left:auto;font-size:15px;color:var(--ink)}
+.dash-suma small{flex-basis:100%;text-align:right;font-size:11.5px}
+.dash-factor{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:8px 0 2px;font-size:13px}
+.dash-factor label{display:flex;align-items:center;gap:6px;font-weight:600}
+.dash-factor input{width:76px;height:36px;padding:0 8px;font-size:14px;text-align:right}
+.dash-factor .mv-btn{height:36px}
+.dash-factor small{color:var(--muted);font-size:11.5px}
+@media (min-width:760px){.dash-pr7.dash-pr-h>div:nth-child(4){text-align:right}}
+@media (prefers-color-scheme:dark){.dash-suma b{color:inherit}}
