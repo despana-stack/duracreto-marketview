@@ -400,3 +400,16 @@
 .dash-factor small{color:var(--muted);font-size:11.5px}
 @media (min-width:760px){.dash-pr7.dash-pr-h>div:nth-child(4){text-align:right}}
 @media (prefers-color-scheme:dark){.dash-suma b{color:inherit}}
+/* Caja de perspectivas con dos cifras, fórmula de la proyección y servicios (Diego, 21/12/2026) */
+.dash-kpi-ir{all:unset;cursor:pointer;display:flex;align-items:baseline;gap:6px;border-radius:8px;padding:1px 4px;margin:0 -4px}
+.dash-kpi-ir:hover,.dash-kpi-ir:focus-visible{background:var(--surface2);outline:none}
+.dash-kpi-neg b{font-size:16px;font-weight:700;color:var(--info,#2563EB);font-variant-numeric:tabular-nums}
+.dash-kpi-neg span{font-size:11.5px;color:var(--muted)}
+.dash-form{display:block;font-weight:700;color:var(--ink);font-size:12.5px}
+.dash-form abbr{text-decoration:none;cursor:help}
+.dash-form-l{display:block;font-size:10.5px;color:var(--muted);line-height:1.35;margin-top:2px}
+.dash-form-l b{color:var(--ink)}
+.dash-serv{display:flex;justify-content:space-between;gap:10px;margin:-4px 0 6px;padding:6px 12px;border-radius:10px;font-size:12.5px;background:rgba(124,58,237,.08);color:#5B21B6}
+.dash-serv b{font-variant-numeric:tabular-nums}
+.dash-serv-t{margin-top:-4px;padding-left:26px;font-size:12px;background:rgba(124,58,237,.04)}
+@media (prefers-color-scheme:dark){.dash-serv{color:#C4B5FD}.dash-form,.dash-form-l b{color:inherit}}
