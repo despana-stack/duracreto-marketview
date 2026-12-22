@@ -299,3 +299,38 @@
 .proy-raiz .det-fac{background:rgba(31,138,76,.08);border:1px solid rgba(31,138,76,.25);border-radius:10px;padding:8px 12px;margin:8px 0;font-size:13px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
 .proy-raiz .det-fac small{flex-basis:100%;color:var(--muted);font-size:11.5px}
 .proy-raiz .ver-ocultos{margin:10px 0 0}
+
+/* Detalle del proyecto ordenado (Diego, 22/12/2026): este mes → avance general | barras por mes */
+.proy-raiz .det-datos{align-items:center}
+.proy-raiz .det-datos .det-sap{margin:0;font-size:12px;color:var(--fg);display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}
+.proy-raiz .det-notas{margin:0;font-size:12.5px;color:var(--muted);font-style:italic}
+.proy-raiz .dl{padding:12px 14px;gap:10px}
+.proy-raiz .dl-c{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:end}
+@media (max-width:760px){.proy-raiz .dl-c{grid-template-columns:minmax(0,1fr)}}
+.proy-raiz .dl-p{display:flex;flex-direction:column;gap:10px;align-self:center}
+.proy-raiz .pr{display:grid;grid-template-columns:96px minmax(60px,1fr) 178px;gap:10px;align-items:center;font-size:13px}
+.proy-raiz .pr .pl{color:var(--muted);font-size:12px;line-height:1.2}
+.proy-raiz .pr .pt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.proy-raiz .pr .pt small{color:var(--muted);margin-left:4px}
+.proy-raiz .pr .pt.nota{grid-column:2 / 4;white-space:normal}
+.proy-raiz .pb{display:block;height:12px;background:rgba(0,0,0,.08);border-radius:999px;overflow:hidden}
+.proy-raiz .pb i{display:block;height:100%;border-radius:999px}
+.proy-raiz .pr2{font-size:12px;color:var(--muted);margin:-4px 0 0 106px}
+.proy-raiz .pr2 b{color:var(--fg)}.proy-raiz .pr2 .c-fac{color:#1F8A4C}.proy-raiz .pr2 .c-pend{color:#B26B00}
+.proy-raiz .dl-g{min-width:0}
+.proy-raiz .dl-g .barras{gap:6px;padding:0 0 4px;scrollbar-width:thin}
+.proy-raiz .dl-g .barras .b{flex:0 0 46px;height:120px}
+.proy-raiz .dl-g .barras .b em{font-style:normal;font-size:10.5px;font-weight:600;color:var(--fg);white-space:nowrap}
+.proy-raiz .dl-g .barras .b i{width:26px;opacity:1;background:#C8C8C4}
+.proy-raiz .dl-g .barras .b.pas i{background:#A0A19F}
+.proy-raiz .dl-g .barras .b.fac i{background:#1F8A4C}
+.proy-raiz .dl-g .barras .b.hoy i{background:#F0A030}
+.proy-raiz .dl-g .barras .b.hoy span{font-weight:700;color:var(--fg)}
+.proy-raiz .dl-g .barras .b.en span{text-decoration:underline;text-decoration-color:var(--orange);text-underline-offset:3px}
+.proy-raiz .dl-ley{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;color:var(--muted);margin-top:4px}
+.proy-raiz .dl-ley i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.proy-raiz .dl-ley .lf{background:#1F8A4C}.proy-raiz .dl-ley .lh{background:#F0A030}.proy-raiz .dl-ley .lp{background:#C8C8C4}.proy-raiz .dl-ley .la{background:#A0A19F}
+.proy-raiz details.det-fac{display:block;padding:8px 12px}
+.proy-raiz details.det-fac summary{cursor:pointer;list-style-position:inside}
+.proy-raiz details.det-fac summary small{color:var(--muted);margin-left:8px;font-size:11.5px}
+.proy-raiz details.det-fac[open] summary small{display:none}
+.proy-raiz details.det-fac > div{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px}

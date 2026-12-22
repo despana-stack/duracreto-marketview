@@ -365,6 +365,8 @@ function pintar() {
 
   </div></div>`;
   if (tenia) { const i = $('q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+  // Barras por mes con muchos meses: que se vea el mes en curso (se puede desplazar a los lados)
+  RAIZ.querySelectorAll('.dl-g .barras').forEach(el => { const h = el.querySelector('.b.hoy'); if (h && el.scrollWidth > el.clientWidth) el.scrollLeft = Math.max(0, h.offsetLeft - el.offsetLeft - el.clientWidth / 2); });
 }
 /* ---------- Seguimiento del equipo (solo Diego, Jorge y Daniel) ---------- */
 async function cargarSeguimiento(semana) {
@@ -425,24 +427,53 @@ function fila(r) {
       <td data-l="Actualizado">${esc(p.act || '—')}</td>
     </tr>${abierto ? `<tr class="detalle"><td colspan="8">${detalle(p)}</td></tr>` : ''}`;
 }
+/** Tarjeta de un producto en el detalle (Diego, 22/12/2026): «Este mes» y «Avance general» a la izquierda, barras por mes a la derecha. */
+function tarjetaLinea(l) {
+  const ks = mesesDe(l.mes, l.plazo), u = NEG[l.neg].u, hoy = R.hoy, total = Number(l.total) || 0;
+  const conSap = !!l.sapSust || (l.fac && l.fac[hoy] !== undefined && l.neg !== 'prefabricados');
+  const pasado = ks.filter(k => k < hoy).reduce((t, k) => t + (Number(l.m[k]) || 0), 0);
+  const facHoy = l.fac && l.fac[hoy] !== undefined ? Number(l.fac[hoy]) || 0 : null, proyHoy = Number(l.m[hoy]) || 0;
+  const hecho = conSap ? pasado + (facHoy || 0) : pasado, falta = Math.max(0, total - hecho);
+  const pct = (a, b) => b > 0 ? Math.min(100, Math.round(a / b * 100)) : 0;
+  const barra = (v, de, color) => `<span class="pb"><i style="width:${pct(v, de)}%;background:${color}"></i></span>`;
+  // Este mes
+  let mes;
+  if (!ks.includes(hoy)) mes = `<div class="pr"><span class="pl">Este mes</span><span class="pt nota">${ks[0] > hoy ? 'Arranca en ' + fmtMes(ks[0]) : 'Sin volumen programado en ' + fmtMes(hoy)}</span></div>`;
+  else if (facHoy !== null) mes = `<div class="pr"><span class="pl">Este mes</span>${barra(facHoy, proyHoy, '#F0A030')}<span class="pt"><b>${fmt(facHoy)} de ${fmt(proyHoy)} ${u}</b> <small>${pct(facHoy, proyHoy)} % · ${fmtMes(hoy)}</small></span></div>`;
+  else mes = `<div class="pr"><span class="pl">Este mes</span><span class="pt"><b>${fmt(proyHoy)} ${u}</b> proyectados <small>· ${fmtMes(hoy)}</small></span></div>`;
+  // Avance general
+  const av = `<div class="pr"><span class="pl">Avance general del proyecto</span>${barra(hecho, total, conSap ? '#1F8A4C' : '#A0A19F')}<span class="pt"><b>${fmt(hecho)} de ${fmt(total)} ${u}</b> <small>${pct(hecho, total)} %</small></span></div>
+    <div class="pr2">${conSap ? `Facturado <b class="c-fac">${fmt(hecho)} ${u}</b>` : `Meses pasados <b>${fmt(hecho)} ${u}</b> <small>(según lo proyectado)</small>`} · Pendiente <b class="c-pend">${fmt(falta)} ${u}</b></div>`;
+  // Barras por mes (se desplazan a la derecha si son muchos meses)
+  const max = Math.max(1, ...ks.map(k => Number(l.m[k]) || 0));
+  const tit = k => l.plan && l.plan[k] !== undefined ? `${fmtMes(k)}: ${fmt(l.m[k] || 0)} ${u} facturados en SAP (proyectado: ${fmt(l.plan[k])} ${u})` : `${fmtMes(k)}: ${fmt(l.m[k] || 0)} ${u}`;
+  const col = k => {
+    const v = Number(l.m[k]) || 0, h = Math.max(2, v / max * 100), esHoy = k === hoy, fac = l.plan && l.plan[k] !== undefined;
+    const rot = esHoy && facHoy !== null ? `${fmt(facHoy)}/${fmt(v)}` : fmt(v);
+    const rel = esHoy && facHoy !== null ? `background:linear-gradient(to top,#F0A030 ${pct(facHoy, v)}%,#F8DCAE ${pct(facHoy, v)}%)` : '';
+    return `<div class="b${fac ? ' fac' : ''}${esHoy ? ' hoy' : ''}${!fac && !esHoy && k < hoy ? ' pas' : ''}${F.meses.has(k) ? ' en' : ''}" title="${esc(tit(k))}"><em>${v ? rot : ''}</em><i style="height:${h}%;${rel}"></i><span>${fmtMesCorto(k)}</span></div>`;
+  };
+  const ley = [conSap ? '<span><i class="lf"></i>Facturado SAP</span>' : '', ks.some(k => k < hoy && !(l.plan && l.plan[k] !== undefined)) ? '<span><i class="la"></i>Meses pasados</span>' : '', ks.includes(hoy) ? '<span><i class="lh"></i>Mes en curso</span>' : '', '<span><i class="lp"></i>Proyectado</span>'].join('');
+  return `<div class="dl">
+    <div class="dl-h">${icoNeg(l.neg, 18)}<b>${NEG[l.neg].n}${l.cat ? ' · ' + esc(l.cat) : ''}</b><span>· ${fmt(total)} ${u} en ${l.plazo} ${l.plazo === 1 ? 'mes' : 'meses'} (${fmtMes(ks[0])}${ks.length > 1 ? ' – ' + fmtMes(ks[ks.length - 1]) : ''})</span></div>
+    <div class="dl-c"><div class="dl-p">${mes}${av}</div>
+      <div class="dl-g"><div class="barras">${ks.map(col).join('')}</div><div class="dl-ley">${ley}</div></div></div>
+  </div>`;
+}
 function detalle(p) {
   const ek = estadoK(p.estado), ed = puedeEditar(p);
-  const lineas = (p.lineas || []).map(l => {
-    const ks = mesesDe(l.mes, l.plazo), max = Math.max(1, ...ks.map(k => Number(l.m[k]) || 0)), u = NEG[l.neg].u;
-    const facHoy = l.fac && l.fac[R.hoy] !== undefined ? `<span class="fac-hoy">Facturado en ${fmtMes(R.hoy)} (SAP): <b>${fmt(l.fac[R.hoy])} ${u}</b> de ${fmt(l.m[R.hoy] || 0)} ${u} proyectados</span>` : '';
-    const tit = k => l.plan && l.plan[k] !== undefined ? `${fmtMes(k)}: ${fmt(l.m[k] || 0)} ${u} facturados en SAP (proyectado: ${fmt(l.plan[k])} ${u})` : `${fmtMes(k)}: ${fmt(l.m[k] || 0)} ${u}`;
-    return `<div class="dl">
-      <div class="dl-h">${icoNeg(l.neg, 18)}<b>${NEG[l.neg].n}${l.cat ? ' · ' + esc(l.cat) : ''}</b><span>${fmt(l.total)} ${NEG[l.neg].u} · ${fmtMes(l.mes)} · ${l.plazo} ${l.plazo === 1 ? 'mes' : 'meses'}</span><span class="pend${pendiente(l) ? '' : ' cero'}">Pendiente: <b>${fmt(pendiente(l))} ${NEG[l.neg].u}</b> desde ${fmtMes(R.hoy)}</span>${facHoy}</div>
-      <div class="barras">${ks.map(k => `<div class="b${F.meses.has(k) ? ' en' : ''}${l.plan && l.plan[k] !== undefined ? ' fac' : ''}" title="${esc(tit(k))}"><i style="height:${Math.max(2, (Number(l.m[k]) || 0) / max * 100)}%"></i><span>${fmtMesCorto(k)}</span></div>`).join('')}</div>
-    </div>`;
-  }).join('');
+  const lineas = (p.lineas || []).map(tarjetaLinea).join('');
+  const planta = p.planta ? 'Planta ' + String(p.planta).replace(/^Duracreto\s*-\s*Planta\s*/i, '') : '';
+  const sapTxt = p.sap ? `<span>Cliente SAP: <b>${esc(p.sap)}</b>${p.sapCod ? ' · ' + esc(p.sapCod) : ''}</span>` : `<span class="nota">Cliente aún sin vincular a SAP.${ek === 'ganado' ? ' Vincúlelo para ver lo que se le va facturando.' : ''}</span>`;
+  const sapBtn = ed && p.cliente ? `<button type="button" class="btn ghost" data-sap-cli="${esc(p.id)}">${p.sap ? 'Cambiar' : 'Buscar en SAP'}</button>` : '';
+  const sm = p.sapMes && p.sapMes.u && p.sapMes.u.length ? p.sapMes : null;
   return `<div class="det">
-    <div class="det-sap">${p.sap ? `Cliente en SAP: <b>${esc(p.sap)}</b>${p.sapCod ? ' · ' + esc(p.sapCod) : ''}` : '<span class="nota">Cliente aún sin vincular a SAP.' + (estadoK(p.estado) === 'ganado' ? ' Vincúlelo para ver lo que se le va facturando.' : '') + '</span>'}${ed && p.cliente ? ` <button type="button" class="btn ghost" data-sap-cli="${esc(p.id)}">${p.sap ? 'Cambiar' : 'Buscar en SAP'}</button>` : ''}</div>
-    ${p.sapMes && p.sapMes.u && p.sapMes.u.length ? `<div class="det-fac"><b>Facturado a este cliente en ${fmtMes(p.sapMes.mes)} (SAP):</b> ${p.sapMes.u.map(x => `<span>${esc(UNI_SAP[x[0]] ? UNI_SAP[x[0]][0] : x[0])} <b>${fmt(x[2])}${UNI_SAP[x[0]] && UNI_SAP[x[0]][1] ? ' ' + UNI_SAP[x[0]][1] : ''}</b> · L ${fmt(x[1])}</span>`).join('')}<small>Todo lo facturado al cliente este mes, de cualquier proyecto.</small></div>` : ''}
-    <div class="det-datos">${[p.segmento, p.planta ? 'Planta ' + String(p.planta).replace(/^Duracreto\s*-\s*Planta\s*/i, '') : '', p.comp ? 'Competencia: ' + p.comp : '', p.notas].filter(Boolean).map(t => `<span>${esc(t)}</span>`).join('')}</div>
+    <div class="det-datos">${[p.segmento, planta, p.comp ? 'Competencia: ' + p.comp : ''].filter(Boolean).map(t => `<span>${esc(t)}</span>`).join('')}<span class="det-sap">${sapTxt}${sapBtn}</span></div>
+    ${p.notas ? `<p class="det-notas">${esc(p.notas)}</p>` : ''}
     ${lineas}
     ${(p.lineas || []).some(l => l.desdeFila) ? '<p class="nota">Datos tomados de la fila del proyecto (aún sin líneas guardadas).</p>' : ''}
-    ${(p.lineas || []).some(l => l.sapSust) ? '<p class="nota"><span class="fac-pt"></span>Los meses cerrados muestran lo que SAP facturó a este cliente (en verde); lo proyectado aparece al pasar el dedo o el cursor.</p>' : ''}
+    ${sm ? `<details class="det-fac"><summary><b>Todo lo facturado a este cliente en ${fmtMes(sm.mes)}</b> (todos sus proyectos): <b>L ${fmt(sm.u.reduce((t, x) => t + (Number(x[1]) || 0), 0))}</b><small>Ver detalle</small></summary>
+      <div>${sm.u.map(x => `<span>${esc(UNI_SAP[x[0]] ? UNI_SAP[x[0]][0] : x[0])} <b>${fmt(x[2])}${UNI_SAP[x[0]] && UNI_SAP[x[0]][1] ? ' ' + UNI_SAP[x[0]][1] : ''}</b> · L ${fmt(x[1])}</span>`).join('')}</div></details>` : ''}
     <div class="acc">
       ${ed ? `<div class="estsel" role="group" aria-label="Estado">${['perspectiva', 'ganado', 'competencia', 'perdido'].map(k => `<button type="button" data-est-p="${esc(p.id)}" data-est-v="${k}" aria-pressed="${ek === k}"><i class="e-${k}"></i>${estadoN(k)}</button>`).join('')}</div>` : ''}
       <span style="flex:1"></span>
@@ -615,15 +646,49 @@ function pedirClienteSAP(cliente, n, pos, de) {
     q.focus(); q.select(); buscar();
   });
 }
+/** Lo que aclara el nombre escrito y no es el cliente de SAP. Igual que proyAclaracionCliente_ en ProyectosClientes.gs (cambiar las dos). */
+function aclaracionCliente(escrito, sap) {
+  const STOP = ['de', 'la', 'el', 'y', 'del', 's', 'sa', 'rl', 'cv', 'sociedad', 'anonima', 'responsabilidad', 'limitada', 'capital', 'variable', 'srl', 'cia', 'compania'];
+  const N = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const pal = t => N(t).split(' ').filter(w => w.length >= 2 && !STOP.includes(w));
+  const sp = pal(sap), sj = sp.join(''), ini = sp.map(w => w[0]).join('');
+  const piezas = String(escrito || '').split(/\s*(?:\/+|\(|\)|\[|\]|\s[-–]\s)\s*/).map(t => t.trim().replace(/^[:\-–,.]+|[:\-–,.]+$/g, '').trim()).filter(Boolean);
+  if (piezas.length < 2) return '';
+  const coincide = t => {
+    const w = pal(t); if (!w.length) return true;
+    const j = w.join(''); if (j.length >= 3 && (ini.startsWith(j) || sj.startsWith(j))) return true;
+    return w.filter(x => sp.some(y => y === x || (x.length >= 4 && (y.startsWith(x) || x.startsWith(y))))).length / w.length >= 0.5;
+  };
+  if (!piezas.some(coincide)) return piezas.join(' / ');
+  return piezas.filter(t => !coincide(t)).join(' / ');
+}
+function conAclaracion(proyecto, acl) {
+  if (!acl) return String(proyecto || '');
+  const N = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ');
+  const pr = ' ' + N(proyecto).replace(/\s+/g, ' ') + ' ', w = N(acl).split(/\s+/).filter(x => x.length >= 3);
+  if (w.length && w.every(x => pr.includes(x))) return String(proyecto || '');
+  return (String(proyecto || '').trim() ? String(proyecto).trim() + ' (' + acl + ')' : acl).slice(0, 160);
+}
+/** ¿Cambiar el nombre escrito por el de SAP? → true / false (sin preguntar si ya son iguales). */
+async function preguntarNombreSAP(cliente, sap, n) {
+  if (!sap || String(cliente).trim() === String(sap).trim()) return false;
+  const acl = aclaracionCliente(cliente, sap);
+  return confirmar('¿Usar el nombre de SAP?', `«${cliente}» pasará a llamarse «${sap}»${n > 1 ? ` en sus ${n} proyectos` : ''}, para que todos lo encuentren igual.` +
+    (acl ? ` Lo que aclaraba el nombre («${acl}») pasa al nombre del proyecto.` : ''), 'Usar el de SAP', 'Dejar mi nombre');
+}
 /** Aplica la respuesta a todos los proyectos de ese cliente que el usuario puede cambiar (en pantalla y en el servidor). */
-function guardarSAP(cliente, r) {
-  const hoy = hoyISO(), k = norm(cliente); let n = 0;
-  D.proyectos.forEach(p => {
-    if (norm(p.cliente) !== k || !puedeEditar(p)) return;
-    p.sapRev = hoy; if (!r.noEsta) { p.sap = r.sap; p.sapCod = r.codigo || ''; } n++;
+async function guardarSAP(cliente, r) {
+  const hoy = hoyISO(), k = norm(cliente);
+  const mios = D.proyectos.filter(p => norm(p.cliente) === k && puedeEditar(p));
+  const reemplazar = !r.noEsta && await preguntarNombreSAP(cliente, r.sap, mios.length);
+  mios.forEach(p => {
+    p.sapRev = hoy; if (r.noEsta) return;
+    p.sap = r.sap; p.sapCod = r.codigo || '';
+    if (reemplazar && p.cliente !== r.sap) { p.proyecto = conAclaracion(p.proyecto, aclaracionCliente(p.cliente, r.sap)); p.cliente = r.sap; }
   });
-  CTX.enviar('proyectos.vincularSAP', { cliente, sap: r.sap || '', codigo: r.codigo || '', noEsta: !!r.noEsta }, { alListo: avisarCambio });
-  aviso(r.noEsta ? `Listo: le volveremos a preguntar por «${cliente}» más adelante.` : `«${cliente}» quedó vinculado a ${r.sap}${n > 1 ? ` (${n} proyectos)` : ''}.`);
+  const n = mios.length;
+  CTX.enviar('proyectos.vincularSAP', { cliente, sap: r.sap || '', codigo: r.codigo || '', noEsta: !!r.noEsta, reemplazar }, { alListo: avisarCambio });
+  aviso(r.noEsta ? `Listo: le volveremos a preguntar por «${cliente}» más adelante.` : `«${cliente}» quedó vinculado a ${r.sap}${n > 1 ? ` (${n} proyectos)` : ''}${reemplazar ? ' y ahora se llama así' : ''}.`);
 }
 async function vincularPendientes() {
   const l = pendientesSAP();
@@ -631,7 +696,7 @@ async function vincularPendientes() {
     const r = await pedirClienteSAP(l[i].cliente, l[i].n, i + 1, l.length);
     if (r === null) break;
     if (r === 'luego') { (V.sapLuego = V.sapLuego || new Set()).add(norm(l[i].cliente)); continue; }
-    guardarSAP(l[i].cliente, r);
+    await guardarSAP(l[i].cliente, r);
   }
   quieto(pintar);
 }
@@ -673,7 +738,7 @@ function eventosLista() {
         const pr = p(b.dataset.sapCli); if (!pr) return;
         const n = D.proyectos.filter(x => norm(x.cliente) === norm(pr.cliente) && puedeEditar(x)).length;
         const r = await pedirClienteSAP(pr.cliente, n, 1, 1);
-        if (r && r !== 'luego') { guardarSAP(pr.cliente, r); quieto(pintar); }
+        if (r && r !== 'luego') { await guardarSAP(pr.cliente, r); quieto(pintar); }
         return;
       }
       if (b.dataset.todos) { F.estados.clear(); pintar(); return; }
@@ -801,12 +866,12 @@ async function eliminarProyecto(pr, desdeFormulario) {
   CTX.enviar('proyectos.eliminar', () => { const id = real(pr.id); return /^TMP-/.test(id) ? null : { id, motivo: r0.motivo, nota: r0.nota }; }, { alListo: avisarCambio });
 }
 /* Confirmación simple (sí / no) */
-function confirmar(titulo, texto, si) {
+function confirmar(titulo, texto, si, no) {
   flotantes();
   return new Promise(res => {
     const dlg = FP.dlg;
     dlg.innerHTML = `<div class="dlg-c" role="alertdialog" aria-modal="true"><h3>${esc(titulo)}</h3><p class="nota">${esc(texto)}</p>
-      <div class="fila-b" style="justify-content:flex-end"><button type="button" class="mv-btn" id="proy-cf-no">Cancelar</button><button type="button" class="mv-btn primario" id="proy-cf-si">${esc(si)}</button></div></div>`;
+      <div class="fila-b" style="justify-content:flex-end"><button type="button" class="mv-btn" id="proy-cf-no">${esc(no || 'Cancelar')}</button><button type="button" class="mv-btn primario" id="proy-cf-si">${esc(si)}</button></div></div>`;
     dlg.hidden = false;
     const fin = v => { dlg.hidden = true; dlg.innerHTML = ''; res(v); };
     $('cf-no').onclick = () => fin(false); $('cf-si').onclick = () => fin(true);
@@ -1078,6 +1143,11 @@ async function clicFormulario(ev) {
       const r = await pedirClienteSAP(d.cliente, 1, 1, 1);
       if (!r || r === 'luego' || r.noEsta) return;
       d.sap = r.sap; d.sapCod = r.codigo || '';
+      if (await preguntarNombreSAP(d.cliente, r.sap, 1)) {
+        d.proyecto = conAclaracion(d.proyecto, aclaracionCliente(d.cliente, r.sap)); d.cliente = r.sap;
+        if ($('fp-cliente')) $('fp-cliente').value = d.cliente;
+        if ($('fp-proyecto')) $('fp-proyecto').value = d.proyecto;
+      }
     } else { d.sap = ''; d.sapCod = ''; }
     $('fp-sap').innerHTML = sapForm(d); return;
   }
