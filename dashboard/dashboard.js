@@ -24,6 +24,11 @@
   //   facturado + ganado pendiente + negociación del mes × factor + servicios (7 % del concreto de ambos) + ajustes (21/12/2026).
   const PCFG = () => (D && D.proyCfg) || { adicional: 0.30, servicios: 0.07, servPartes: [{ pct: 0.04, precio: 515.01 }, { pct: 0.03, precio: 343.72 }] };
   const pctTxt = x => Math.round(x * 100) + ' %';
+  /* Prefabricados por planta (Diego, 29/12/2026): las ventas de prefabricados salen de las plantas de concreto de San Pedro Sula y Tegucigalpa.
+     En el filtro de plantas son opciones aparte («PREF:<planta>»): la planta de concreto ya no incluye sus prefabricados. */
+  const PREF_US = new Set(['Prefabricados Menores', 'Tuberías', 'Prefabricados Mayores']), PREF_PL = ['SAN PEDRO SULA', 'TEGUCIGALPA'];
+  const plKey = (planta, unidad) => PREF_US.has(unidad) && PREF_PL.indexOf(planta) >= 0 ? 'PREF:' + planta : planta;
+  const plNom = k => /^PREF:/.test(String(k)) ? 'Prefabricados ' + (k.slice(5) === 'TEGUCIGALPA' ? 'Tegucigalpa' : 'San Pedro Sula') : k;
   const UM = { 'Concreto': 'm³', 'Servicios de Concreto': 'm³', 'Bloques': 'unid', 'Prefabricados Menores': 'unid', 'Tuberías': 'unid', 'Agregados': 'm³', 'Prefabricados Mayores': 'ml' };
 
   let raiz = null, C = null, P = null, D = null, generacion = 0, cargando = false, tBusca = 0, tAncho = 0, ro = null;
@@ -201,8 +206,8 @@
   function filtros() {
     const pl = hayPlanta() ? new Set(est.plantas) : null, as = asesoresSel();
     return {
-      fact: f => (!pl || pl.has(f[2])) && (!as || as.has(f[3])),
-      proy: e => (!pl || pl.has(e.planta)) && (!as || as.has(e.asesor)),
+      fact: f => (!pl || pl.has(plKey(f[2], f[1]))) && (!as || as.has(f[3])),
+      proy: e => (!pl || pl.has(plKey(e.planta, e.unidad))) && (!as || as.has(e.asesor)),
       pl: pl, as: as
     };
   }
@@ -238,14 +243,14 @@
       return hay ? { lps: l, cant: c } : null;
     }
     const set = new Set(ks); let l = 0, c = 0, hay = false;
-    D.metas.filas.forEach(f => { if (set.has(f[0]) && f[1] === u && (!hayPlanta() || est.plantas.indexOf(f[2]) >= 0)) { l += f[3]; c += f[4]; hay = true; } });
+    D.metas.filas.forEach(f => { if (set.has(f[0]) && f[1] === u && (!hayPlanta() || est.plantas.indexOf(plKey(f[2], f[1])) >= 0)) { l += f[3]; c += f[4]; hay = true; } });
     return hay ? { lps: l, cant: c } : null;
   }
   function metaTotal(ks) {
     if (!ks.length) return null;
     const set = new Set(ks); let l = 0, hay = false;
     if (hayPlanta() || !hayPersona()) {
-      D.metas.filas.forEach(f => { if (set.has(f[0]) && (!hayPlanta() || est.plantas.indexOf(f[2]) >= 0)) { l += f[3]; hay = true; } });
+      D.metas.filas.forEach(f => { if (set.has(f[0]) && (!hayPlanta() || est.plantas.indexOf(plKey(f[2], f[1])) >= 0)) { l += f[3]; hay = true; } });
     } else {
       const as = asesoresSel();
       D.metas.asesores.forEach(f => { if (set.has(f[0]) && as.has(f[1])) { l += f[2]; hay = true; } });
@@ -375,11 +380,11 @@
     const F0 = filtros();
     const porPl = {};
     const usP = usDe(null), mv = new Set(X.mesesVal.map(m => m.k));
-    D.fact.forEach(f => { if (mv.has(f[0]) && (!usP || usP.has(f[1])) && F0.fact(f)) porPl[f[2]] = (porPl[f[2]] || 0) + f[vol() ? 5 : 4]; });
+    D.fact.forEach(f => { if (mv.has(f[0]) && (!usP || usP.has(f[1])) && F0.fact(f)) { const k = plKey(f[2], f[1]); porPl[k] = (porPl[k] || 0) + f[vol() ? 5 : 4]; } });
     const metasPl = {};
-    D.metas.filas.forEach(f => { if (ksMeta.indexOf(f[0]) >= 0 && f[2]) metasPl[f[2]] = (metasPl[f[2]] || 0) + (vol() ? 0 : f[3]); });
+    D.metas.filas.forEach(f => { if (ksMeta.indexOf(f[0]) >= 0 && f[2]) { const k = plKey(f[2], f[1]); metasPl[k] = (metasPl[k] || 0) + (vol() ? 0 : f[3]); } });
     est.plantas = guardar;
-    R.plantas = Object.keys(porPl).map(n => ({ n: n, fact: porPl[n], meta: metasPl[n] && !hayPersona() && !vol() ? metasPl[n] : null, g: (D.plantas.filter(p => p.n === n)[0] || {}).g || 'otros' }))
+    R.plantas = Object.keys(porPl).map(n => ({ n: n, fact: porPl[n], meta: metasPl[n] && !hayPersona() && !vol() ? metasPl[n] : null, g: /^PREF:/.test(n) ? 'prefabricados' : (D.plantas.filter(p => p.n === n)[0] || {}).g || 'otros' }))
       .sort((a, b) => b.fact - a.fact);
     // perspectivas por estado
     R.ganado = perspectivas('Ganado'); R.nego = perspectivas('Perspectiva');
@@ -447,10 +452,11 @@
   }
   function gruposPlantas() {
     const o = {}; D.plantas.forEach(p => { (o[p.g] = o[p.g] || []).push(p.n); });
+    o.prefabricados = (o.prefabricados || []).concat(PREF_PL.map(p => 'PREF:' + p).filter(k => (o.prefabricados || []).indexOf(k) < 0));
     return ['concreto', 'bloques', 'prefabricados', 'trituración', 'otros'].filter(g => o[g]).map(g => ({ g: g, t: NEG_TXT[g] || g, ps: o[g].sort((a, b) => a.localeCompare(b, 'es')) }));
   }
   function popPlantas() {
-    return gruposPlantas().map(g => `<div class="dash-pg"><b>${esc(g.t)}</b>${g.ps.map(n => `<label><input type="checkbox" data-pl="${esc(n)}"${est.plantas.indexOf(n) >= 0 ? ' checked' : ''}> ${esc(n)}</label>`).join('')}</div>`).join('');
+    return gruposPlantas().map(g => `<div class="dash-pg"><b>${esc(g.t)}</b>${g.ps.map(n => `<label><input type="checkbox" data-pl="${esc(n)}"${est.plantas.indexOf(n) >= 0 ? ' checked' : ''}> ${esc(/^PREF:/.test(n) ? (n.slice(5) === 'TEGUCIGALPA' ? 'Tegucigalpa' : 'San Pedro Sula') : n)}</label>`).join('')}</div>`).join('');
   }
   function popAsesores() {
     const lista = D.asesores.filter(a => !a.oficina && (!est.zona || zonaClave(a.zona) === est.zona)).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
@@ -478,7 +484,7 @@
           <div class="dash-meses"><select class="mv-input" data-f="desde" aria-label="Desde">${opcionesMes(est.desde, min, max)}</select><span>a</span><select class="mv-input" data-f="hasta" aria-label="Hasta">${opcionesMes(est.hasta, min, max)}</select></div>
           <div class="dash-rap">${rapidos.map(r => `<button type="button" class="dash-chip" data-acc="rapido" data-v="${r[0]}" aria-pressed="${est.preset === r[0]}">${esc(r[1])}</button>`).join('')}</div></div>
         ${D.yo ? `<div class="dash-fc"><span class="dash-fl">Asesor</span><span class="dash-yo">${esc(D.yo)}</span></div>` : `<div class="dash-fc"><span class="dash-fl">Planta</span>
-          <button type="button" class="mv-input dash-sel" data-acc="pop" data-v="planta" aria-expanded="${est.pop === 'planta'}">${resumenSel(est.plantas, 'Todas las plantas', 'plantas')}</button>
+          <button type="button" class="mv-input dash-sel" data-acc="pop" data-v="planta" aria-expanded="${est.pop === 'planta'}">${resumenSel(est.plantas.map(plNom), 'Todas las plantas', 'plantas')}</button>
           <div class="dash-pop"${est.pop === 'planta' ? '' : ' hidden'}>${popPlantas()}<button type="button" class="dash-lnk" data-acc="limpiar-pl">Quitar selección</button></div></div>
         <div class="dash-fc"><span class="dash-fl">Zona</span>${seg('zona', [{ v: '', n: 'Todas' }, { v: 'norte', n: 'Norte' }, { v: 'centrosur', n: 'Centro Sur' }], est.zona, 'Zona')}</div>
         <div class="dash-fc"><span class="dash-fl">Asesor</span>
@@ -760,7 +766,7 @@
   function seccionPlantas(R) {
     const max = Math.max.apply(null, R.plantas.map(p => p.fact).concat([1]));
     const filas = R.plantas.filter(p => p.fact > 0 || est.plantas.indexOf(p.n) >= 0).map(p => `<button type="button" class="dash-pl${est.plantas.indexOf(p.n) >= 0 ? ' sel' : ''}" data-acc="planta" data-v="${esc(p.n)}" aria-pressed="${est.plantas.indexOf(p.n) >= 0}">
-      <span class="dash-pl-n">${esc(p.n)}<small>${esc(NEG_TXT[p.g] || '')}</small></span><span class="dash-pl-b"><i style="width:${Math.max(1.5, Math.max(0, p.fact) / max * 100)}%"></i></span><span class="dash-pl-v" title="${esc(fvFull(p.fact))}">${fv(p.fact)}</span></button>`).join('');
+      <span class="dash-pl-n">${esc(plNom(p.n))}<small>${esc(NEG_TXT[p.g] || '')}</small></span><span class="dash-pl-b"><i style="width:${Math.max(1.5, Math.max(0, p.fact) / max * 100)}%"></i></span><span class="dash-pl-v" title="${esc(fvFull(p.fact))}">${fv(p.fact)}</span></button>`).join('');
     return `<section class="mv-card dash-sec dash-plantas" aria-label="Plantas">
       ${cab('Plantas', 'Facturado de ' + esc(rangoTxt()) + (vol() ? ' · ' + esc(nomU(est.unidad)) : '') + ' · toque una para filtrar')}
       ${filas || '<p class="dash-nota">Sin facturación en este período.</p>'}</section>`;
@@ -909,7 +915,7 @@
     const panel = raiz.querySelector('.dash-panel'); if (!panel) return;
     const info = D.asesores.filter(a => a.nombre === nombre)[0] || {};
     const ms = new Set(X.mesesVal.map(m => m.k)), por = {};
-    D.fact.forEach(f => { if (ms.has(f[0]) && f[3] === nombre && (!hayPlanta() || est.plantas.indexOf(f[2]) >= 0)) por[f[1]] = (por[f[1]] || 0) + f[vol() ? 5 : 4]; });
+    D.fact.forEach(f => { if (ms.has(f[0]) && f[3] === nombre && (!hayPlanta() || est.plantas.indexOf(plKey(f[2], f[1])) >= 0)) por[f[1]] = (por[f[1]] || 0) + f[vol() ? 5 : 4]; });
     const unidades = Object.keys(por).filter(u => !vol() || UM[u] === UM[est.unidad]).sort((a, b) => por[b] - por[a]);
     const ps = proyectosRango({ asesor: nombre, todos: true, todasUnidades: true });
     const R = X.R, a = (nombre === OFICINAS ? R.oficinas : R.asesores.filter(x => x.nombre === nombre)[0]) || {};
