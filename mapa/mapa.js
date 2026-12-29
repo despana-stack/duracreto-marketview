@@ -554,7 +554,8 @@ function dibujarTodo() {
     S.vistaInicial = true;
     const yo = S.d.asesores.find(a => (a.usuario && String(a.usuario).toLowerCase() === CTX.usuario.id) || (S.d.miAsesor && norm(a.nombre) === norm(S.d.miAsesor)));
     const v = yo && vistaZona(yo.zona);
-    if (v) M.map.setView(v.c, v.z, { animate: false }); else if (S.f.asesor) encuadrarFiltrados();
+    if (S.d.pais === 'SV') encuadrar('sv', true);   // El Salvador (base propia, 29/12/2026)
+    else if (v) M.map.setView(v.c, v.z, { animate: false }); else if (S.f.asesor) encuadrarFiltrados();
   }
   pintarLeyenda();
 }

@@ -936,7 +936,7 @@ function pintarFormulario() {
     ${D.oficina && !D.editaTodo ? `<p class="nota" style="margin:-4px 0 0">Se registra como proyecto de <b>Oficina</b> (sin asesor).</p>` : ''}
     <div class="fp-sec"><span class="lbl"><em>4</em>Productos</span>
       <div id="proy-lineas"></div>
-      <div class="agregar"><span class="nota">+ Agregar producto:</span>${ORDEN_AGREGAR.map(n => `<button type="button" class="pill" data-agregar="${n}">${icoNeg(n, 16)}${NEG[n].n}</button>`).join('')}</div>
+      <div class="agregar"><span class="nota">+ Agregar producto:</span>${(D && D.pais === 'SV' ? ['concreto'] : ORDEN_AGREGAR).map(n => `<button type="button" class="pill" data-agregar="${n}">${icoNeg(n, 16)}${NEG[n].n}</button>`).join('')}</div>
     </div>
     <div class="fld"><label for="proy-fp-notas">Notas (opcional)</label><textarea class="mv-input" id="proy-fp-notas" placeholder="Ej. losas y pavimento; decide el ingeniero residente">${esc(d.notas)}</textarea></div>
     ${FP.p && FP.p.hist ? `<details><summary class="nota" style="cursor:pointer">Historial de cambios</summary><p class="nota" style="white-space:pre-line;margin-top:6px">${esc(FP.p.hist)}</p></details>` : ''}
@@ -1077,6 +1077,7 @@ async function ubicarDesdeTexto(t, boton) {
 }
 /** Centro por defecto según la zona: del asesor del proyecto o, si no, del usuario. */
 function ciudadZona(asesor) {
+  if (D && D.pais === 'SV') return [13.807, -89.179];   // El Salvador: Apopa (29/12/2026)
   const as = (D && D.asesores) || [], yo = CTX.usuario.id;
   const a = (asesor && as.find(x => norm(x.nombre) === norm(asesor))) || as.find(x => String(x.usuario || '').toLowerCase() === yo) || as.find(x => norm(x.nombre) === norm(miNombre()));
   const z = norm(a && a.zona);

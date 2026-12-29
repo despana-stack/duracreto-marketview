@@ -33,10 +33,10 @@
  */
 (function () {
   'use strict';
-  const VERSION = '2.1.28';              // súbala junto con VERSION en sw.js cada vez que publique cambios
+  const VERSION = '2.2.0';              // súbala junto con VERSION en sw.js cada vez que publique cambios
   const API_URL = String(window.API_URL || '').trim();
   const DEMO = !API_URL;
-  const K = { ses: 'mv_sesion', mod: 'mv_modulo', tema: 'mv_tema', tip: 'mv_tip_instalar' };
+  const K = { ses: 'mv_sesion', mod: 'mv_modulo', tema: 'mv_tema', tip: 'mv_tip_instalar', pais: 'mv_pais' };
   const store = {
     get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
@@ -44,6 +44,48 @@
   };
   const $ = (s, r) => (r || document).querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  /* ===================== Países (Diego, 29/12/2026) =====================
+     Honduras y El Salvador: datos independientes. El país va en cada solicitud (args._pais) y el servidor lo valida (columna «País»).
+     En El Salvador por ahora solo Mapa y Proyectos (montos en US$); el resto muestra un aviso. Cambiar de país recarga la app. */
+  const PAIS_NOM = { HN: 'Honduras', SV: 'El Salvador' };
+  const BANDERA = {
+    HN: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" fill="#0073CF"/><rect y="8" width="24" height="8" fill="#fff"/><g fill="#0073CF"><circle cx="12" cy="12" r="1.15"/><circle cx="8.2" cy="10.4" r=".95"/><circle cx="8.2" cy="13.6" r=".95"/><circle cx="15.8" cy="10.4" r=".95"/><circle cx="15.8" cy="13.6" r=".95"/></g></svg>',
+    SV: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" fill="#0F47AF"/><rect y="8" width="24" height="8" fill="#fff"/><circle cx="12" cy="12" r="2.6" fill="none" stroke="#C9A227" stroke-width="1"/><path d="M12 10.3l1.5 2.6h-3z" fill="#2E7D32"/></svg>'
+  };
+  const NO_SV = {
+    dashboard: { etq: 'En construcción', txt: 'El Dashboard de El Salvador estará disponible cuando definamos de dónde se tomará la facturación.' },
+    inventario: { etq: 'No disponible', txt: 'No disponible actualmente para El Salvador.' },
+    ranking: { etq: 'No disponible', txt: 'No disponible actualmente para El Salvador.' },
+    precios: { etq: 'No disponible', txt: 'No disponible actualmente para El Salvador.' }
+  };
+  const misPaises = () => (S && S.usuario && S.usuario.paises && S.usuario.paises.length) ? S.usuario.paises : [{ p: 'HN' }];
+  function paisActual() {
+    const l = misPaises(), g = S ? store.get(K.pais + ':' + S.usuario.id) : null;
+    return l.some(x => x.p === g) ? g : l[0].p;
+  }
+  function cambiarPais(p) {
+    if (!S || p === paisActual() || !misPaises().some(x => x.p === p)) return;
+    if (COLA.length || enviando) { aviso('Espere a que terminen de enviarse sus cambios para cambiar de país.', 'error'); return; }
+    store.set(K.pais + ':' + S.usuario.id, p);
+    aviso('Cambiando a ' + PAIS_NOM[p] + '…');
+    setTimeout(() => location.reload(), 250);
+  }
+  function chipPais() {
+    const l = misPaises(), p = paisActual(), varios = l.length > 1, v = (l.find(x => x.p === p) || {}).vista;
+    return `<button type="button" class="mv-pais" id="mvPais" ${varios ? 'aria-haspopup="true"' : 'disabled'} title="${esc(PAIS_NOM[p] + (v ? ' (solo vista)' : '') + (varios ? ' · tocar para cambiar de país' : ''))}" aria-label="País: ${esc(PAIS_NOM[p])}${varios ? '. Cambiar de país' : ''}"><span class="mv-pais-b">${BANDERA[p]}</span><span class="mv-pais-n">${esc(PAIS_NOM[p])}${v ? ' · vista' : ''}</span></button>`;
+  }
+  function menuPais(btn) {
+    const ya = $('#mvPaisMenu'); if (ya) { ya.remove(); return; }
+    const p = paisActual(), r = btn.getBoundingClientRect();
+    const m = document.createElement('div'); m.className = 'mv-pais-menu'; m.id = 'mvPaisMenu'; m.setAttribute('role', 'menu');
+    m.style.top = Math.round(r.bottom + 6) + 'px'; m.style.left = Math.round(Math.max(8, r.left)) + 'px';
+    m.innerHTML = misPaises().map(x => `<button type="button" role="menuitemradio" aria-checked="${x.p === p}" data-pais="${x.p}"><span class="mv-pais-b">${BANDERA[x.p]}</span><span>${esc(PAIS_NOM[x.p])}${x.vista ? ' <small>solo vista</small>' : ''}</span>${x.p === p ? '<b>✓</b>' : ''}</button>`).join('');
+    document.body.appendChild(m);
+    const fuera = e => { if (!m.contains(e.target) && e.target !== btn && !btn.contains(e.target)) { m.remove(); document.removeEventListener('pointerdown', fuera, true); } };
+    document.addEventListener('pointerdown', fuera, true);
+    m.onclick = e => { const b = e.target.closest('[data-pais]'); if (b) { m.remove(); document.removeEventListener('pointerdown', fuera, true); cambiarPais(b.dataset.pais); } };
+  }
 
   /* ===================== Íconos ===================== */
   const I = {
@@ -115,7 +157,7 @@
   const COLA = [];                      // envíos pendientes, en orden
   let enviando = false, genCola = 0, ocupados = 0;
   const porRefrescar = new Set(), porForzar = new Set();
-  const claveDatos = a => 'u:' + (S && S.usuario.id) + '|' + a;
+  const claveDatos = a => 'u:' + (S && S.usuario.id) + '|' + (paisActual() === 'HN' ? '' : paisActual() + '|') + a;
   function giro() { const b = $('#mvRef'); if (b) b.classList.toggle('girando', ocupados > 0 || COLA.length > 0 || enviando); }
   function ocupar(d) { ocupados = Math.max(0, ocupados + d); giro(); }
   function guardarDatos(accion, d) {
@@ -207,7 +249,9 @@
   // opts.tiempo = segundos de espera (por defecto 60; las acciones que suben archivos, «…subir…», esperan 300).
   async function api(accion, args, opts) {
     if (DEMO) return demoApi(accion, args || {});
-    const cuerpo = JSON.stringify({ action: accion, token: S && S.token, args: args || {} });
+    const a2 = Object.assign({}, args || {});
+    if (S && accion !== 'nucleo.login') a2._pais = paisActual();   // país de la solicitud (lo valida el servidor)
+    const cuerpo = JSON.stringify({ action: accion, token: S && S.token, args: a2 });
     const seg = (opts && opts.tiempo) || (/\.subir/i.test(accion) ? 300 : 60);
     const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), seg * 1000);
     let r, j;
@@ -320,6 +364,7 @@
     $('#app').innerHTML = `
       <header class="mv-top">
         <a class="mv-marca" href="#${mods[0].id}" aria-label="Inicio de MarketView"><img src="icons/icon-192.png" alt=""><b><span class="mv-marca-app">MarketView</span><span class="mv-marca-mod" id="mvTit"></span></b></a>
+        ${chipPais()}
         <nav class="mv-nav" id="mvNav" aria-label="Módulos" ${mods.length < 2 ? 'data-uno' : ''}>
           ${mods.map(m => `<button data-mod="${m.id}" title="${esc(m.largo)}"><span class="ic">${I[m.id] || I.mapa}</span><em>${esc(m.nom)}</em></button>`).join('')}
         </nav>
@@ -336,6 +381,7 @@
     $('#mvYo').onclick = abrirMenu; $('#mvYoCel').onclick = abrirMenu;
     $('#mvTemaB').onclick = () => { cambiarTema(); $('#mvTemaB').setAttribute('aria-pressed', String(temaActual() === 'dark')); };
     $('#mvRef').onclick = recargar;
+    const bp = $('#mvPais'); if (bp && !bp.disabled) bp.onclick = () => menuPais(bp);
     activarDeslizar($('#mv-main'));
     giro();
     abrir(modDesdeHash() || store.get(K.mod) || mods[0].id);
@@ -409,6 +455,12 @@
       st = EST[id] = { el: el, montado: false };
     }
     st.el.hidden = false;
+    if (paisActual() === 'SV' && NO_SV[id]) {     // módulo sin datos de El Salvador: aviso (el botón se queda para el futuro)
+      const n = NO_SV[id];
+      st.montado = false; st.el.classList.add('relleno');
+      st.el.innerHTML = `<div class="mv-pronto"><div class="ic">${I[id] || I.mapa}</div><span class="etq">${esc(n.etq)}</span><h2>${esc(m.largo)} · El Salvador</h2><p>${esc(n.txt)}</p></div>`;
+      return;
+    }
     try {
       await cargarModulo(m);
       if (actual !== id) return;
@@ -623,9 +675,9 @@
   // Refresca nombre y roles con el servidor sin hacer esperar (si cambiaron en la Hoja, se aplican aquí).
   if (S) api('nucleo.sesion').then(d => {
     if (!S || !d || !d.usuario) return;
-    const antes = JSON.stringify(S.usuario.roles);
+    const antes = JSON.stringify(S.usuario.roles), antesP = JSON.stringify(S.usuario.paises || null);
     S.usuario = d.usuario; store.set(K.ses, S);
-    if (JSON.stringify(d.usuario.roles) !== antes) { soltarModulos(); render(); }   // roles nuevos: cada módulo se vuelve a montar limpio
+    if (JSON.stringify(d.usuario.roles) !== antes || JSON.stringify(d.usuario.paises || null) !== antesP) { soltarModulos(); render(); }   // roles nuevos: cada módulo se vuelve a montar limpio
   }).catch(() => {});
 
   // Service worker: instalación y apertura rápida. Avisa cuando hay una versión nueva.
