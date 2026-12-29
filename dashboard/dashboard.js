@@ -10,7 +10,7 @@
   const K = { filtros: 'mv_dash_filtros2' };
   const POR_PAGINA = 25;
   const MES_N = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-  const OFICINAS = 'Oficinas (sin asesor)';
+  const OFICINAS = 'Oficinas (sin asesor)', INTERCO = 'Intercompany (empresas del grupo)';   // INTERCO: ventas a empresas del grupo (Dashboard.gs)
   const GRUPOS = [   // orden y agrupación de la tabla de unidades
     { t: 'CONCRETO', us: ['Concreto', 'Servicios de Concreto'], sub: 'Subtotal Concreto' },
     { t: 'PREFABRICADOS', us: ['Prefabricados Menores', 'Tuberías', 'Prefabricados Mayores'], sub: 'Subtotal Prefabricados' },
@@ -373,8 +373,9 @@
     });
     if (vol() && est.unidad) R.asesores.forEach(a => { /* el volumen del asesor se muestra solo de la unidad elegida */ });
     R.asesores.sort((x, y) => (y.fact - x.fact) || x.nombre.localeCompare(y.nombre, 'es'));
-    const ofi = D.asesores.filter(a => a.oficina)[0];
+    const ofi = D.asesores.filter(a => a.oficina && a.nombre === OFICINAS)[0], ico = D.asesores.filter(a => a.nombre === INTERCO)[0];
     R.oficinas = ofi && (!as || as.has(OFICINAS)) && !est.zona ? Object.assign(fila({ asesor: OFICINAS }, null, ksMeta), { nombre: OFICINAS }) : null;
+    R.interco = ico && (!as || as.has(INTERCO)) && !est.zona ? Object.assign(fila({ asesor: INTERCO }, null, ksMeta), { nombre: INTERCO }) : null;
     // plantas (ignora el filtro de planta para poder compararlas; las seleccionadas se resaltan)
     const guardar = est.plantas; est.plantas = [];
     const F0 = filtros();
@@ -462,7 +463,7 @@
     const lista = D.asesores.filter(a => !a.oficina && (!est.zona || zonaClave(a.zona) === est.zona)).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
     const ofi = D.asesores.some(a => a.oficina);
     return `<div class="dash-pg">${lista.map(a => `<label><input type="checkbox" data-as="${esc(a.nombre)}"${est.asesores.indexOf(a.nombre) >= 0 ? ' checked' : ''}> ${esc(a.nombre)}${zonaCorta(a.zona) ? ` <small>${zonaCorta(a.zona)}</small>` : ''}</label>`).join('')}</div>
-      ${ofi ? `<div class="dash-pg sep"><label><input type="checkbox" data-as="${esc(OFICINAS)}"${est.asesores.indexOf(OFICINAS) >= 0 ? ' checked' : ''}> ${esc(OFICINAS)}</label></div>` : ''}`;
+      ${ofi ? `<div class="dash-pg sep">${D.asesores.filter(a => a.oficina).map(a => `<label><input type="checkbox" data-as="${esc(a.nombre)}"${est.asesores.indexOf(a.nombre) >= 0 ? ' checked' : ''}> ${esc(a.nombre)}</label>`).join('')}</div>` : ''}`;
   }
   const resumenSel = (lista, todos, unidad) => !lista.length ? todos : lista.length === 1 ? esc(lista[0]) : lista.length + ' ' + unidad;
   function barraFiltros() {
@@ -738,14 +739,17 @@
 
   /* ===================== Ranking de asesores ===================== */
   function seccionRanking(R) {
+    // % del total facturado que representa cada línea (asesores + Oficinas + Intercompany), redondeado (Diego, 29/12/2026)
+    const totF = R.asesores.concat([R.oficinas, R.interco].filter(Boolean)).reduce((t, a) => t + (Number(a.fact) || 0), 0);
+    const pctF = a => totF > 0 && a.fact ? Math.round(a.fact / totF * 100) + ' %' : '';
     const fila = (a, n) => {
-      const zona = zonaCorta(a.zona), of = a.nombre === OFICINAS;
+      const zona = zonaCorta(a.zona), of = a.nombre === OFICINAS || a.nombre === INTERCO;
       const pr = a.meta > 0 && num(a.proyM) ? fp(a.proyM / a.meta) + ' de la meta' : '';
       return `<div class="dash-r dash-ra${of ? ' gris' : ''}" role="row" data-acc="asesor" data-v="${esc(a.nombre)}" tabindex="0">
         <div class="c-pos" role="cell">${of ? '' : n}</div>
         <div class="c-n" role="rowheader"><b>${esc(a.nombre)}</b>${zona ? `<span class="dash-zona ${zonaClave(a.zona)}">${zona}</span>` : ''}</div>
         <div class="c-b">${barra(a)}</div>
-        <div class="c-f" data-l="Facturado" title="${esc(fvFull(a.fact))}">${fv(a.fact)}</div>
+        <div class="c-f" data-l="Facturado" title="${esc(fvFull(a.fact))}${pctF(a) ? ' · ' + pctF(a) + ' del total' : ''}">${fv(a.fact)}${pctF(a) ? `<small class="dash-pctf">${pctF(a)}</small>` : ''}</div>
         <div class="c-m" data-l="Meta">${a.meta === null ? '—' : fv(a.meta)}</div>
         <div class="c-c" data-l="Cumpl.">${num(a.cumpl) ? fp(a.cumpl) : '—'}</div>
         <div class="c-g" data-l="Ganado por facturar" title="${esc(fvFull(a.porFact))}">${fv(a.porFact)}</div>
@@ -754,7 +758,8 @@
     };
     const conDatos = R.asesores.filter(a => a.fact || a.ganado || a.nego || a.meta);
     const cuerpo = conDatos.map((a, i) => fila(a, i + 1)).join('');
-    const ofi = R.oficinas && (R.oficinas.fact || R.oficinas.ganado) ? `<div class="dash-sepof"></div>${fila(R.oficinas, '')}` : '';
+    const ofi = (R.oficinas && (R.oficinas.fact || R.oficinas.ganado) ? `<div class="dash-sepof"></div>${fila(R.oficinas, '')}` : '') +
+      (R.interco && (R.interco.fact || R.interco.ganado) ? `${R.oficinas && (R.oficinas.fact || R.oficinas.ganado) ? '' : '<div class="dash-sepof"></div>'}${fila(R.interco, '')}` : '');
     return `<section class="mv-card dash-sec dash-rank" aria-label="Ranking de asesores">
       ${cab('Ranking de asesores', 'Ordenado por facturado real · ' + esc(rangoTxt()) + (vol() ? ' · ' + esc(nomU(est.unidad)) : '') + (hayPlanta() ? ' · metas individuales no disponibles con filtro de planta' : ''))}
       ${cuerpo || ofi ? `<div class="dash-tbl" role="table" aria-label="Ranking de asesores">
@@ -918,7 +923,7 @@
     D.fact.forEach(f => { if (ms.has(f[0]) && f[3] === nombre && (!hayPlanta() || est.plantas.indexOf(plKey(f[2], f[1])) >= 0)) por[f[1]] = (por[f[1]] || 0) + f[vol() ? 5 : 4]; });
     const unidades = Object.keys(por).filter(u => !vol() || UM[u] === UM[est.unidad]).sort((a, b) => por[b] - por[a]);
     const ps = proyectosRango({ asesor: nombre, todos: true, todasUnidades: true });
-    const R = X.R, a = (nombre === OFICINAS ? R.oficinas : R.asesores.filter(x => x.nombre === nombre)[0]) || {};
+    const R = X.R, a = (nombre === OFICINAS ? R.oficinas : nombre === INTERCO ? R.interco : R.asesores.filter(x => x.nombre === nombre)[0]) || {};
     panel.innerHTML = `<div class="dash-velo" data-acc="cerrar"></div>
       <div class="dash-hoja" role="dialog" aria-modal="true" aria-labelledby="dash-hoja-t">
         <div class="dash-hoja-c"><div><h2 id="dash-hoja-t">${esc(nombre)}</h2><small>${esc(zonaCorta(info.zona))}${info.zona ? ' · ' : ''}${esc(rangoTxt())}</small></div>
