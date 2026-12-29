@@ -60,6 +60,9 @@
   const vol = () => est.vista === 'V';
   const fv = (v, um) => vol() ? fn(v, um) : fm(v);
   const fvFull = (v, um) => vol() ? fn(v, um) : fl(v);
+  /** Cifra redondeada con la cifra completa al pasar el cursor (Diego, 29/12/2026). Solo en texto, nunca dentro de un atributo. */
+  const tv = (v, um) => `<span class="dash-tv" title="${esc(fvFull(v, um))}">${fv(v, um)}</span>`;
+  const tm = v => `<span class="dash-tv" title="${esc(fl(v))}">${fm(v)}</span>`;
   const fecha = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : '—'; };
   const fechaCorta = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? m[3] + '/' + m[2] : '—'; };
   const diasDesde = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); if (!m) return null; const h = new Date(); h.setHours(0, 0, 0, 0); return Math.round((h - new Date(+m[1], m[2] - 1, +m[3])) / 864e5); };
@@ -528,12 +531,12 @@
       ${kpi('Cumplimiento' + um, num(cumpl) ? fp(cumpl) : '—', num(cumpl) ? 'Ritmo esperado: ' + fp(R.ritmoMeta) : (pendiente ? 'Meta pendiente de cargar' : 'Sin meta para este filtro'), chipEst(fu.estatus) + av, 'dash-kpi-cumpl ' + c,
         'Cumplimiento = facturado ÷ meta, solo de los meses que ya tienen meta cargada. El estatus compara el cumplimiento con el ritmo esperado: ' + fp(D.umbrales.en_ritmo) + ' o más del ritmo = En ritmo, ' + fp(D.umbrales.en_riesgo) + ' o más = En riesgo.')}
       ${kpi('Meta', metaTxt, pendLinea || (vol() ? 'Cantidad del Forecast Comercial' : 'Forecast Comercial'))}
-      ${kpi('Facturado real', fv(fu.fact), corte || 'Reporte de ventas SAP')}
+      ${kpi('Facturado real', tv(fu.fact), corte || 'Reporte de ventas SAP')}
       ${kpiPersp(fu, R, cerrado,
         'Solo lo ganado que falta por facturar (Diego, 17/12/2026): el volumen del mes de los proyectos en estado Ganado de MarketView, valorado a precio promedio de la zona, menos lo que SAP ya le facturó a su cliente. Lo ya facturado está en «Facturado real», así que Facturado real + esta caja no se suman dos veces. Ganado total del mes (facturado y pendiente): ' + fv(vol() ? fu.ganado : g.total) + ' (' + nGan + '). Debajo: lo que está en negociación × ' + pctTxt(PCFG().adicional) + ' (factor de conversión). Toque cualquiera de las dos cifras para ver su detalle abajo.')}
-      ${hayFijo() ? kpi('Proyección de cierre', fv(pro), 'Proyección de Gerencia Comercial al ' + esc(D.proyFija.fecha_txt), '', '',
+      ${hayFijo() ? kpi('Proyección de cierre', tv(pro), 'Proyección de Gerencia Comercial al ' + esc(D.proyFija.fecha_txt), '', '',
         'Solo en diciembre: proyección fija de Gerencia Comercial (Excel de Daniel Cárcamo del ' + D.proyFija.fecha_txt + '): volumen proyectado por asesor y unidad × precio promedio de la zona del Forecast. No se le suma lo facturado ni las perspectivas, pero nunca queda por debajo de lo ya facturado en cada asesor y unidad. Servicios adicionales = 7 % del concreto proyectado. Con filtro de planta se usa la fórmula normal.')
-        : kpi('Proyección de cierre', fv(pro), cerrado ? 'Mes cerrado: facturado final' : formulaProy(fu, pro), '', '',
+        : kpi('Proyección de cierre', tv(pro), cerrado ? 'Mes cerrado: facturado final' : formulaProy(fu, pro), '', '',
         'Proyección = facturado real + ganado pendiente de facturar + lo que está en negociación en el mes × ' + pctTxt(PCFG().adicional) + ' (factor de conversión) + servicios adicionales (' + pctTxt(PCFG().servicios) + ' del concreto de ambos) + ajustes acordados. Ganado pendiente: el volumen del mes de cada proyecto Ganado de Mis proyectos (volumen × precio promedio de la zona) menos lo que SAP ya le facturó a su cliente; el cliente se cruza por el «Cliente SAP» vinculado o por el nombre. El ' + pctTxt(PCFG().adicional) + ' es el factor de conversión: la parte de lo que está en negociación que se espera ganar y facturar en el mes. Lo ganado pendiente se suma completo, una sola vez. El detalle línea por línea está en «Ganado pendiente y negociación», más abajo. En un mes cerrado la proyección es el facturado.')}
     </section>`;
   }
@@ -542,14 +545,14 @@
   function kpiPersp(fu, R, cerrado, info) {
     const d = adicionalesDet(vol() ? { us: [est.unidad] } : {}), f = PCFG().adicional;
     return `<div class="mv-card dash-kpi dash-kpi-persp ${cerrado ? 'gris' : ''}"><span class="dash-kpi-t">Perspectivas ganadas pendientes${infoI(info)}</span>
-      <button type="button" class="dash-kpi-ir" data-acc="ir-estado" data-v="Ganado" title="Ver el detalle de lo ganado pendiente"><b class="dash-kpi-v">${fv(fu.porFact)}</b></button>
-      <button type="button" class="dash-kpi-ir dash-kpi-neg" data-acc="ir-estado" data-v="Perspectiva" title="Ver el detalle de lo que está en negociación"><b>+ ${fv(d.neg)}</b><span>${pctTxt(f)} de la negociación</span></button></div>`;
+      <button type="button" class="dash-kpi-ir" data-acc="ir-estado" data-v="Ganado" title="Ver el detalle de lo ganado pendiente"><b class="dash-kpi-v">${tv(fu.porFact)}</b></button>
+      <button type="button" class="dash-kpi-ir dash-kpi-neg" data-acc="ir-estado" data-v="Perspectiva" title="Ver el detalle de lo que está en negociación"><b>+ ${tv(d.neg)}</b><span>${pctTxt(f)} de la negociación</span></button></div>`;
   }
   /** «A + B + C + D + E = total» de la proyección de cierre; los valores, en la «i». */
   function formulaProy(fu, pro) {
     const d = adicionalesDet(vol() ? { us: [est.unidad] } : {}), f = PCFG().adicional;
     const partes = [['A', 'Facturado', fu.fact], ['B', 'Ganado pendiente', d.gan], ['C', pctTxt(f) + ' negociación', d.neg], ['D', 'Servicios', d.serv]].concat(d.aj ? [['E', 'Ajustes', d.aj]] : []);
-    return `<span class="dash-form">${partes.map(x => `<abbr title="${esc(x[1] + ': ' + fvFull(x[2]))}">${x[0]}</abbr>`).join(' + ')} = ${fv(pro)}</span>
+    return `<span class="dash-form">${partes.map(x => `<abbr title="${esc(x[1] + ': ' + fvFull(x[2]))}">${x[0]}</abbr>`).join(' + ')} = ${tv(pro)}</span>
       <span class="dash-form-l">${partes.map(x => `<b>${x[0]}</b> ${esc(x[1])} ${fv(x[2])}`).join(' · ')}</span>`;
   }
 
@@ -650,7 +653,7 @@
     for (let d = 1; d <= S.ult; d++) {
       const rit = mt !== null && S.ritmo[d - 1] != null ? mt * S.ritmo[d - 1] : null, a = S.acum[d - 1];
       if (!S.porDia[d] && d < S.ult && !(rit !== null && rit !== (S.ritmo[d - 2] != null ? mt * S.ritmo[d - 2] : null))) { /* se muestran todos los días */ }
-      filas.push(`<tr><td>${String(d).padStart(2, '0')}/${S.k.slice(5)}</td><td>${fv(S.porDia[d])}</td><td>${fv(a)}</td><td>${rit !== null ? fv(rit) : '—'}</td><td class="${rit !== null && a < rit ? 'neg' : ''}">${rit !== null ? fv(a - rit) : '—'}</td></tr>`);
+      filas.push(`<tr><td>${String(d).padStart(2, '0')}/${S.k.slice(5)}</td><td>${tv(S.porDia[d])}</td><td>${tv(a)}</td><td>${rit !== null ? tv(rit) : '—'}</td><td class="${rit !== null && a < rit ? 'neg' : ''}">${rit !== null ? fv(a - rit) : '—'}</td></tr>`);
     }
     return `<div class="dash-tg"><table><thead><tr><th>Día</th><th>Facturado del día</th><th>Acumulado</th><th>Ritmo</th><th>Diferencia</th></tr></thead><tbody>${filas.join('')}</tbody></table></div>`;
   }
@@ -842,8 +845,8 @@
     return `<section class="mv-card dash-sec dash-proy" aria-label="Ganado pendiente y negociación">
       ${cab('Ganado pendiente y negociación', 'Lo que explica la proyección de ' + esc(rangoTxt()) + ' · solo meses abiertos')}
       <div class="dash-chips">
-        <button type="button" class="dash-chip ok" data-acc="estado" data-v="Ganado" aria-pressed="${est.estado === 'Ganado'}"><i></i>Ganado pendiente <b>${g.length}</b><span>${fv(gV)}</span></button>
-        <button type="button" class="dash-chip info" data-acc="estado" data-v="Perspectiva" aria-pressed="${est.estado === 'Perspectiva'}"><i></i>En negociación <b>${n.length}</b><span>${fv(nT)} · ${pctTxt(f)} = ${fv(nT * f)}</span></button>
+        <button type="button" class="dash-chip ok" data-acc="estado" data-v="Ganado" aria-pressed="${est.estado === 'Ganado'}"><i></i>Ganado pendiente <b>${g.length}</b><span>${tv(gV)}</span></button>
+        <button type="button" class="dash-chip info" data-acc="estado" data-v="Perspectiva" aria-pressed="${est.estado === 'Perspectiva'}"><i></i>En negociación <b>${n.length}</b><span>${tv(nT)} · ${pctTxt(f)} = ${fv(nT * f)}</span></button>
       </div>
       <div class="dash-filtros">
         <input class="mv-input dash-q" type="search" placeholder="Buscar cliente, proyecto o producto" value="${esc(est.q)}" aria-label="Buscar proyectos">
@@ -877,7 +880,7 @@
       <div class="dash-pr-e" role="cell"><span class="dash-badge ${claseEstado(p.estado)}">${esc(etiquetaEstado(p.estado))}</span>${p.competidor ? `<small>${esc(p.competidor)}</small>` : ''}</div>
       <div class="dash-pr-v" role="cell"><span class="dash-et">Volumen</span>${fn(p.v, p.um)}</div>
       <div class="dash-pr-r" role="cell"><span class="dash-et">Precio</span><span title="${esc(p.fuente_precio ? 'Precio usado: ' + p.fuente_precio : '')}">${num(p.precio_usado) ? fl(p.precio_usado) : '—'}</span></div>
-      <div class="dash-pr-m" role="cell"><span class="dash-et">Monto</span><b>${fm(p.m)}</b></div></div>`;
+      <div class="dash-pr-m" role="cell"><span class="dash-et">Monto</span><b>${tm(p.m)}</b></div></div>`;
   }
   function filaPend(p, gan) {
     const al = (p.alertas || []).length ? `<span class="dash-alerta" title="${esc(p.alertas.join(' · '))}">${IC.alerta}<span class="dash-sr">${esc(p.alertas.join(', '))}</span></span>` : '';
@@ -899,7 +902,7 @@
       : ['Proyecto · cliente', 'Asesor', 'Unidad · producto', 'Volumen del mes', 'Precio', 'Monto del mes', pctTxt(f) + ' conversión'];
     const d = adicionalesDet(vol() ? { us: [est.unidad] } : {});
     const serv = (base, k) => base > 0 ? `<div class="dash-serv"><span>Servicios adicionales ${pctTxt(PCFG().servicios)} sobre el concreto ${gan ? 'pendiente' : '(negociación × ' + pctTxt(f) + ')'}: ${fm(base)} de concreto</span><b>${fm(d.servP.reduce((t, x) => t + x[k], 0))}</b></div>` +
-      d.servP.map(x => `<div class="dash-serv dash-serv-t"><span>${esc(x.n)} (${pctTxt(x.pct)})</span><b>${fm(x[k])}</b></div>`).join('') : '';
+      d.servP.map(x => `<div class="dash-serv dash-serv-t"><span>${esc(x.n)} (${pctTxt(x.pct)})</span><b>${tm(x[k])}</b></div>`).join('') : '';
     const factor = gan ? '' : D.puedeFactor
       ? `<div class="dash-factor"><label>Factor de conversión <input class="mv-input" type="number" min="0" max="100" step="1" value="${Math.round(f * 1000) / 10}" data-factor aria-label="Factor de conversión en %"> %</label><button type="button" class="mv-btn" data-acc="factor">Guardar</button>${D.factorCambio ? `<small>Último cambio: ${esc(D.factorCambio.por)} · ${esc(fecha(D.factorCambio.en))} ${esc(String(D.factorCambio.en).slice(11, 16))}</small>` : ''}</div>`
       : `<div class="dash-factor"><span>Factor de conversión: <b>${pctTxt(f)}</b></span></div>`;
@@ -928,10 +931,10 @@
       <div class="dash-hoja" role="dialog" aria-modal="true" aria-labelledby="dash-hoja-t">
         <div class="dash-hoja-c"><div><h2 id="dash-hoja-t">${esc(nombre)}</h2><small>${esc(zonaCorta(info.zona))}${info.zona ? ' · ' : ''}${esc(rangoTxt())}</small></div>
           <button type="button" class="dash-x" data-acc="cerrar" aria-label="Cerrar">${IC.cerrar}</button></div>
-        <div class="dash-mini"><div><span>Cumplimiento</span><b>${num(a.cumpl) ? fp(a.cumpl) : '—'}</b></div><div><span>Facturado</span><b>${fv(a.fact)}</b></div>
-          <div><span>Meta</span><b>${a.meta == null ? '—' : fv(a.meta)}</b></div><div><span>Proyección</span><b>${fv(a.proy)}</b></div></div>
+        <div class="dash-mini"><div><span>Cumplimiento</span><b>${num(a.cumpl) ? fp(a.cumpl) : '—'}</b></div><div><span>Facturado</span><b>${tv(a.fact)}</b></div>
+          <div><span>Meta</span><b>${a.meta == null ? '—' : tv(a.meta)}</b></div><div><span>Proyección</span><b>${tv(a.proy)}</b></div></div>
         <h3>Facturado por unidad</h3>
-        <div class="dash-hoja-u">${unidades.length ? unidades.map(u => `<div><span>${esc(nomU(u))}</span><b>${fv(por[u], UM[u])}</b></div>`).join('') : '<p class="dash-nota">Sin facturación en este período.</p>'}</div>
+        <div class="dash-hoja-u">${unidades.length ? unidades.map(u => `<div><span>${esc(nomU(u))}</span><b>${tv(por[u], UM[u])}</b></div>`).join('') : '<p class="dash-nota">Sin facturación en este período.</p>'}</div>
         <h3>${ps.length} proyectos</h3>
         <div class="dash-hoja-l">${ps.length ? ps.map(filaProyecto).join('') : '<p class="dash-nota">No tiene proyectos con volumen en este período.</p>'}</div>
       </div>`;
@@ -1050,7 +1053,7 @@
     try {
       const d = await C.api('dashboard.verDetalle', { desde: est.desde, hasta: est.hasta, unidad: unidad, plantas: est.plantas, asesores: est.asesores }, { tiempo: 90 });
       if (!det.isConnected) return;
-      const lista = (t, xs, conQ) => `<div class="dash-det-c"><h4>${esc(t)}</h4>${xs.length ? `<ol>${xs.map(x => `<li><span>${esc(x.n)}${conQ && x.q ? `<small>${nf(x.q)}</small>` : ''}</span><b>${fv(x.l)}</b></li>`).join('')}</ol>` : '<p class="dash-nota">Sin líneas.</p>'}</div>`;
+      const lista = (t, xs, conQ) => `<div class="dash-det-c"><h4>${esc(t)}</h4>${xs.length ? `<ol>${xs.map(x => `<li><span>${esc(x.n)}${conQ && x.q ? `<small>${nf(x.q)}</small>` : ''}</span><b>${tm(x.l)}</b></li>`).join('')}</ol>` : '<p class="dash-nota">Sin líneas.</p>'}</div>`;
       const otros = unidad === 'Otros / sin meta' ? '<p class="dash-nota"><b>«Otros»</b> son ventas cuya cuenta de ingreso en SAP no corresponde a ninguna unidad con meta: sobre todo los fletes de la planta de bloques (cuenta «servicios Fesitranh») y cualquier cuenta sin regla. Suman al total, pero no a una unidad. Abajo se ve de qué cuentas se compone.</p>' : '';
       det.innerHTML = otros + `<p class="dash-nota">${esc(nomU(unidad === 'TOTAL' ? 'Todo lo facturado' : unidad))}: ${fv(d.total)} en ${nf(d.lineas)} líneas de factura · ${nf(d.nClientes)} clientes · ${nf(d.nProductos)} productos (del ${esc(d.desde)} al ${esc(d.hasta)}).</p>` +
         `<div class="dash-det-g">${lista('Por cuenta de ingreso (SAP)', d.cuentas)}${lista('Productos que más facturan', d.productos, true)}${lista('Clientes que más compran', d.clientes)}</div>`;
